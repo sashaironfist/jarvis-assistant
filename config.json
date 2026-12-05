@@ -1,23 +1,81 @@
 {
   "name": "Jarvis",
   "address_user_as": "",
-
   "llm_model": "gemma4:e4b",
   "ollama_url": "http://localhost:11434",
-
   "wake_word": "hey_jarvis",
   "wake_threshold": 0.5,
   "whisper_model": "base.en",
   "input_device": null,
   "follow_up_seconds": 5,
-
+  "pause_seconds": 0.8,
+  "speech_threshold": 250,
   "tts_engine": "auto",
   "piper_voice": "en_GB-alan-medium",
+  "piper_speaker": "",
   "windows_voice": "David",
   "speech_rate": 0,
-
+  "voice_effect": "none",
+  "speak_typed_replies": true,
   "units": "metric",
   "home_city": "",
   "search_url": "https://www.google.com/search?q={}",
-  "notes_file": "notes.txt"
+  "notes_file": "notes.txt",
+  "confirm_commands": true,
+  "hologram_momentum": 0.7,
+  "protocols": {
+    "house party": [
+      {
+        "tool": "volume",
+        "action": "set",
+        "level": 70
+      },
+      {
+        "tool": "open_app",
+        "name": "Spotify"
+      },
+      {
+        "say": "House party protocol engaged. Try not to wake the neighbours."
+      }
+    ],
+    "clean slate": [
+      {
+        "tool": "windows",
+        "action": "minimize_all"
+      },
+      {
+        "say": "Clean slate."
+      }
+    ],
+    "lockdown": [
+      {
+        "tool": "media",
+        "action": "stop"
+      },
+      {
+        "tool": "windows",
+        "action": "minimize_all"
+      },
+      {
+        "tool": "power",
+        "action": "lock"
+      },
+      {
+        "say": "Lockdown protocol engaged."
+      }
+    ],
+    "goodnight": [
+      {
+        "tool": "media",
+        "action": "stop"
+      },
+      {
+        "say": "Goodnight."
+      },
+      {
+        "tool": "power",
+        "action": "sleep"
+      }
+    ]
+  }
 }

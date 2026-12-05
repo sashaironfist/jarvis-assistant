@@ -4,7 +4,7 @@ import datetime
 import json
 import re
 import subprocess
-import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -22,6 +22,10 @@ class OllamaError(Exception):
     pass
 
 
+class BrainUnavailable(Exception):
+    """Ollama or the model isn't ready. The message says what to do."""
+
+
 def clean_reply(text):
     text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
     text = re.sub(r"\[[^\]]*\d{1,2}:\d{2}[^\]]*\]", "", text)  # an echoed "[date, time]" tag
@@ -29,10 +33,11 @@ def clean_reply(text):
 
 
 class Brain:
-    def __init__(self, cfg, toolbox, log=print):
+    def __init__(self, cfg, toolbox, log=print, on_tool=None):
         self.cfg = cfg
         self.toolbox = toolbox
         self.log = log
+        self.on_tool = on_tool  # called with (name, args, result) after each tool runs
         self.base = cfg["ollama_url"].rstrip("/")
         self.model = cfg["llm_model"]
         self.history = []
@@ -53,6 +58,13 @@ class Brain:
             "Use your tools whenever the user asks you to do something on the PC or needs live "
             "information (weather, battery). Never claim you did something without calling the tool. "
             "For general questions and chat, just answer from your own knowledge.",
+            "You can run this PC: apps, windows, files, the clipboard, system status, diagnostics (SFC, DISM, "
+            "CHKDSK, network), power, housekeeping, PowerShell commands, the user's protocols, and 3D holograms. "
+            "Prefer a specific tool over run_command.",
+            "Tools that change things ask the user's permission themselves, so call them directly: never ask "
+            "'are you sure?' first. If a tool says the user said no or cancelled, just acknowledge it.",
+            "When the user asks you to make, build, design, model or show something in 3D, or a hologram of "
+            "something, call make_hologram. To alter the hologram that's showing, call change_hologram.",
             "If a tool reports an error or you can't help, say so briefly and plainly.",
             "Each user message starts with the current date and time in brackets. That tag is for "
             "your reference only: never repeat it.",
@@ -62,26 +74,27 @@ class Brain:
         return "\n".join(lines)
 
     def check(self):
-        """Make sure Ollama is running and the model is downloaded. Exits with advice if not."""
+        """Make sure Ollama is running and the model is downloaded. Raises BrainUnavailable if not."""
         if not self._is_up():
             self.log("Starting Ollama...")
             try:
                 subprocess.Popen(["ollama", "serve"], creationflags=CREATE_NO_WINDOW,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except FileNotFoundError:
-                sys.exit("Ollama isn't installed. Get it free from https://ollama.com and run Jarvis again.")
+                raise BrainUnavailable("Ollama isn't installed. Get it free from https://ollama.com "
+                                       "and run Jarvis again.") from None
             for _ in range(40):
                 time.sleep(0.5)
                 if self._is_up():
                     break
             else:
-                sys.exit("Couldn't start Ollama. Open the Ollama app, then run Jarvis again.")
+                raise BrainUnavailable("Couldn't start Ollama. Open the Ollama app, then run Jarvis again.")
         tags = self._request("GET", "/api/tags")
         installed = {m["name"] for m in tags.get("models", [])}
         wanted = self.model if ":" in self.model else self.model + ":latest"
         if wanted not in installed:
-            sys.exit(f"The AI model '{self.model}' isn't downloaded yet. Run this, then start Jarvis again:\n"
-                     f"    ollama pull {self.model}")
+            raise BrainUnavailable(f"The AI model '{self.model}' isn't downloaded yet. Run this, then start "
+                                   f"Jarvis again:\n    ollama pull {self.model}")
 
     def warm_up(self):
         """Load the model, pre-read the instructions, and keep it loaded while Jarvis runs."""
@@ -130,6 +143,8 @@ class Brain:
                             args = {}
                     result = self.toolbox.run(name, args)
                     self.log(f"  [tool] {name}({json.dumps(args, ensure_ascii=False)}) -> {result}")
+                    if self.on_tool:
+                        self.on_tool(name, args, result)
                     self.history.append({"role": "tool", "content": result, "tool_name": name})
                     results.append(result)
                     if not self.toolbox.is_final(name) or result.startswith("Error"):
@@ -146,6 +161,41 @@ class Brain:
 
     def reset(self):
         self.history.clear()
+
+    # ---- choosing the model (/model)
+
+    def installed_models(self):
+        tags = self._request("GET", "/api/tags", timeout=10)
+        return sorted(({"name": m["name"], "params": (m.get("details") or {}).get("parameter_size", "")}
+                       for m in tags.get("models", [])), key=lambda m: m["name"])
+
+    def capabilities(self, name):
+        """What a model can do, e.g. ['completion', 'tools'], or None if this Ollama doesn't say."""
+        try:
+            return self._request("POST", "/api/show", {"model": name}, timeout=15).get("capabilities")
+        except Exception:
+            return None
+
+    def switch_model(self, name):
+        """Use another model from the next question on: free the old one, and load the new one now."""
+        old, self.model = self.model, name
+        threading.Thread(target=self._swap_in, args=(old,), daemon=True).start()
+
+    def _swap_in(self, old):
+        try:
+            self._request("POST", "/api/generate", {"model": old, "keep_alive": 0}, timeout=10)
+        except Exception:
+            pass
+        try:
+            self._chat([{"role": "user", "content": "Say OK."}], num_predict=1)
+        except Exception:
+            pass
+
+    def remember(self, text, reply):
+        """Keep an instant command in the conversation, so follow-up questions make sense."""
+        now = datetime.datetime.now().strftime("%A %d %B %Y, %H:%M")
+        self.history += [{"role": "user", "content": f"[{now}] {text}"}, {"role": "assistant", "content": reply}]
+        self._forget_old_turns()
 
     # ---- internals
 

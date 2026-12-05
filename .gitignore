@@ -3,3 +3,6 @@ __pycache__/
 *.pyc
 models/
 notes.txt
+profile/
+jarvis.log
+.claude/

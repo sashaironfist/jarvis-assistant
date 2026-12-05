@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis</title>
+<style>
+  :root {
+    --bg: #05070c; --panel: #0a1019; --panel2: #0f1724; --line: rgba(130, 200, 255, .12);
+    --text: #e4f1ff; --muted: #7f93a9; --accent: #46d9ff; --warn: #ffb547; --bad: #ff5d6c; --good: #5cf2a8;
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden; }
+  body { display: flex; flex-direction: column; user-select: none; }
+  body::before { /* faint grid */
+    content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .5;
+    background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 44px 44px; mask-image: radial-gradient(circle at 50% 38%, #000 0%, transparent 70%);
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  input, select { font: inherit; color: var(--text); }
+
+  /* ---------- header ---------- */
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 6px; position: relative; z-index: 2; }
+  .brand { font-weight: 600; letter-spacing: .14em; font-size: 14px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 8px currentColor; color: var(--muted); }
+  .dot.on { background: var(--good); color: var(--good); }
+  .dot.err { background: var(--bad); color: var(--bad); }
+  .grow { flex: 1; }
+  .icon-btn { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); background: transparent;
+    display: grid; place-items: center; transition: background .15s, border-color .15s; }
+  .icon-btn:hover { background: var(--panel2); border-color: rgba(130,200,255,.25); }
+  .icon-btn.active { background: rgba(70,217,255,.12); border-color: rgba(70,217,255,.45); color: var(--accent); }
+  .icon-btn svg { width: 18px; height: 18px; }
+
+  /* ---------- stage (orb + status) ---------- */
+  main { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; z-index: 1; }
+  .stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    padding: 6px 24px 10px; transition: all .35s ease; }
+  body.chat-open .stage { flex: 0 0 auto; flex-direction: row; justify-content: flex-start; gap: 14px; padding: 4px 16px 12px; }
+
+  .orb { --c: var(--accent); --lvl: 0; --size: 230px; --s1: 26s; --s2: 17s; position: relative; width: var(--size);
+    height: var(--size); flex: none; cursor: pointer; transition: width .35s ease, height .35s ease; }
+  body.chat-open .orb { --size: 74px; }
+  .orb .halo { position: absolute; inset: -22%; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle, color-mix(in srgb, var(--c) 30%, transparent) 0%, transparent 62%);
+    opacity: calc(.45 + var(--lvl) * .55); }
+  .orb svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .orb circle { fill: none; stroke: var(--c); transition: stroke .4s; }
+  .orb .r1 { animation: spin var(--s1) linear infinite; transform-origin: 50% 50%; }
+  .orb .r2 { animation: spin var(--s2) linear infinite reverse; transform-origin: 50% 50%; }
+  .orb .core { position: absolute; inset: 29%; border-radius: 50%;
+    background: radial-gradient(circle at 38% 32%, #fff 0%, color-mix(in srgb, var(--c) 70%, #fff) 16%, var(--c) 46%, color-mix(in srgb, var(--c) 25%, #000) 100%);
+    box-shadow: 0 0 calc(24px + 60px * var(--lvl)) color-mix(in srgb, var(--c) 80%, transparent), inset 0 0 22px rgba(255,255,255,.35);
+    transform: scale(calc(1 + var(--lvl) * .2)); transition: background .4s; animation: breathe 4.5s ease-in-out infinite; }
+  .orb .ripple { position: absolute; inset: 29%; border-radius: 50%; border: 2px solid var(--c); opacity: 0; pointer-events: none; }
+  .orb.speaking .ripple { animation: ripple 1.6s ease-out infinite; }
+  .orb.speaking .ripple:nth-child(2) { animation-delay: .53s; }
+  .orb.speaking .ripple:nth-child(3) { animation-delay: 1.06s; }
+  .orb[data-state="starting"] { --c: #6c86a3; --s1: 8s; --s2: 5s; }
+  .orb[data-state="idle"] { --c: #3cc8f0; }
+  .orb[data-state="listening"] { --c: #5be7ff; --s1: 9s; --s2: 6s; }
+  .orb[data-state="listening"] .core { animation: none; }
+  .orb[data-state="thinking"] { --c: #ffb547; --s1: 2.6s; --s2: 1.4s; }
+  .orb[data-state="muted"] { --c: #56606e; --s1: 80s; --s2: 60s; }
+  .orb[data-state="training"] { --c: var(--good); --s1: 10s; --s2: 7s; }
+  .orb[data-state="error"] { --c: var(--bad); --s1: 60s; --s2: 40s; }
+  .orb[data-state="asking"] { --c: var(--warn); --s1: 7s; --s2: 4s; }
+  .orb.speaking { --c: #7cf0ff; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes breathe { 50% { filter: brightness(1.18); } }
+  @keyframes ripple { 0% { transform: scale(1); opacity: .7; } 100% { transform: scale(2.1); opacity: 0; } }
+
+  .status { text-align: center; min-height: 64px; }
+  body.chat-open .status { text-align: left; min-height: 0; }
+  .status .big { font-size: 19px; font-weight: 500; letter-spacing: .01em; }
+  body.chat-open .status .big { font-size: 15px; }
+  .status .small { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .caption { max-width: 360px; text-align: center; color: #b9d3ea; font-size: 14px; line-height: 1.45;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; min-height: 20px; }
+  body.chat-open .caption { display: none; }
+
+  .controls { display: flex; gap: 14px; justify-content: center; padding: 6px 0 22px; }
+  body.chat-open .controls { display: none; }
+  .round { width: 54px; height: 54px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel);
+    display: grid; place-items: center; transition: all .15s; }
+  .round:hover { border-color: rgba(130,200,255,.35); }
+  .round svg { width: 22px; height: 22px; }
+  .round.off { color: var(--bad); border-color: rgba(255,93,108,.4); }
+  .round[hidden] { display: none; }
+
+  /* ---------- chat ---------- */
+  .chat { display: none; flex: 1; min-height: 0; flex-direction: column; border-top: 1px solid var(--line); background: rgba(5,8,14,.6); }
+  body.chat-open .chat { display: flex; }
+  .messages { flex: 1; overflow-y: auto; padding: 14px 14px 6px; display: flex; flex-direction: column; gap: 8px; user-select: text; }
+  .messages:empty::before { content: "Messages you say or type show up here."; color: var(--muted); font-size: 13px; text-align: center; margin-top: 30px; }
+  .msg { max-width: 86%; padding: 9px 12px; border-radius: 14px; font-size: 14px; line-height: 1.4; position: relative; }
+  .msg.user { align-self: flex-end; background: #133047; border-bottom-right-radius: 4px; }
+  .msg.assistant { align-self: flex-start; background: var(--panel2); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .msg .meta { font-size: 11px; color: var(--muted); margin-top: 4px; display: flex; gap: 10px; align-items: center; }
+  .msg .linky { background: none; border: none; padding: 0; color: var(--accent); font-size: 11px; }
+  .tool { align-self: flex-start; font-size: 12px; color: var(--muted); padding: 2px 4px; }
+  .tool b { color: #9fd8ef; font-weight: 500; }
+  .fixer { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .fixer input { background: #0b1826; border: 1px solid rgba(70,217,255,.35); border-radius: 8px; padding: 7px 9px; }
+  .fixer .row { display: flex; gap: 6px; }
+  .msg.rich { max-width: 100%; align-self: stretch; }
+  .msg.rich .sec { margin-top: 10px; }
+  .msg.rich .sec h4 { margin: 0 0 4px; font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+  .msg.rich .row { display: grid; grid-template-columns: minmax(0, 46%) 1fr; gap: 10px; padding: 3px 0; border-bottom: 1px dashed var(--line); font-size: 12.5px; }
+  .msg.rich .row:last-child { border-bottom: none; }
+  .msg.rich .row b { font: 500 12px/1.4 Consolas, "Cascadia Mono", monospace; color: #bfe6ff; overflow-wrap: anywhere; }
+  .msg.rich .row b.cmd { cursor: pointer; } .msg.rich .row b.cmd:hover { color: var(--accent); }
+  .msg.rich .row span { color: var(--muted); }
+  .composer { display: flex; gap: 8px; padding: 10px 12px 6px; position: relative; }
+  .suggest { position: absolute; left: 12px; right: 12px; bottom: 100%; max-height: 260px; overflow-y: auto; display: none;
+    background: #0d1622; border: 1px solid rgba(70,217,255,.35); border-radius: 12px; padding: 4px; box-shadow: 0 -8px 30px rgba(0,0,0,.45); z-index: 5; }
+  .suggest.open { display: block; }
+  .suggest div { display: flex; gap: 10px; align-items: baseline; padding: 6px 9px; border-radius: 8px; cursor: pointer; font-size: 12.5px; }
+  .suggest div.on, .suggest div:hover { background: rgba(70,217,255,.12); }
+  .suggest b { font: 500 12.5px Consolas, "Cascadia Mono", monospace; color: #dff6ff; white-space: nowrap; }
+  .suggest i { font-style: normal; color: #6f8aa3; font-family: Consolas, monospace; font-size: 11.5px; white-space: nowrap; }
+  .suggest span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .composer input { flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; outline: none; }
+  .composer input:focus { border-color: rgba(70,217,255,.5); }
+  .chat-foot { display: flex; align-items: center; justify-content: space-between; padding: 0 14px 10px; font-size: 12px; color: var(--muted); }
+
+  /* ---------- shared bits ---------- */
+  .btn { border: 1px solid var(--line); background: var(--panel2); border-radius: 10px; padding: 8px 14px; font-size: 13px; }
+  .btn:hover { border-color: rgba(130,200,255,.35); }
+  .btn.primary { background: var(--accent); color: #031018; border-color: transparent; font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.ghost { background: transparent; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .switch { position: relative; width: 38px; height: 22px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; border-radius: 22px; background: #233042; transition: .2s; cursor: pointer; }
+  .switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; border-radius: 50%; background: #cfe3f5; transition: .2s; }
+  .switch input:checked + span { background: var(--accent); }
+  .switch input:checked + span::before { transform: translateX(16px); background: #031018; }
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(20px); opacity: 0; z-index: 50;
+    background: #10202f; border: 1px solid rgba(70,217,255,.35); border-radius: 12px; padding: 10px 14px; font-size: 13px;
+    max-width: 90%; transition: all .25s; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .notice { margin: 0 16px 8px; padding: 9px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.4;
+    background: rgba(255,181,71,.1); border: 1px solid rgba(255,181,71,.35); color: #ffd9a1; position: relative; z-index: 2; }
+  .notice button { float: right; background: none; border: none; color: inherit; }
+
+  /* ---------- background jobs (diagnostics...) and "shall I?" questions ---------- */
+  .tasks { margin: 0 16px; display: flex; flex-direction: column; gap: 6px; position: relative; z-index: 2; }
+  .tasks:not(:empty) { margin-bottom: 8px; }
+  .task { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; font-size: 12.5px; transition: opacity .6s; }
+  .task .tl { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+  .task .pc { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  .tbar { height: 4px; border-radius: 4px; background: #142131; overflow: hidden; }
+  .tbar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .5s; }
+  .task.indet .tbar i { width: 30%; animation: indet 1.5s ease-in-out infinite; }
+  .task.done .tbar i { background: var(--good); width: 100%; }
+  .task.fade { opacity: 0; }
+  @keyframes indet { 0% { transform: translateX(-110%); } 100% { transform: translateX(350%); } }
+  .confirm { position: fixed; left: 12px; right: 12px; bottom: 14px; z-index: 15; background: #0f1a27;
+    border: 1px solid rgba(255,181,71,.5); border-radius: 14px; padding: 14px; box-shadow: 0 10px 40px rgba(0,0,0,.55);
+    animation: rise .2s ease-out; }
+  .confirm .k { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--warn); margin-bottom: 6px; }
+  .confirm .q { font-size: 14.5px; line-height: 1.4; }
+  .confirm pre { margin: 10px 0 0; padding: 8px 10px; background: #08111b; border: 1px solid var(--line); border-radius: 8px;
+    font: 12px/1.45 Consolas, "Cascadia Mono", monospace; color: #bfe6ff; white-space: pre-wrap; word-break: break-all;
+    max-height: 120px; overflow-y: auto; user-select: text; }
+  .confirm .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+  @keyframes rise { from { transform: translateY(16px); opacity: 0; } }
+
+  /* ---------- panels (settings, training) ---------- */
+  .panel { position: fixed; inset: 0; z-index: 20; background: var(--bg); display: flex; flex-direction: column;
+    transform: translateX(100%); transition: transform .28s ease; }
+  .panel.open { transform: none; }
+  .panel header { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+  .panel h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .panel .body { flex: 1; overflow-y: auto; padding: 6px 16px 30px; }
+  .section { padding: 14px 0 6px; border-bottom: 1px solid var(--line); }
+  .section h3 { margin: 0 0 10px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+  .field { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0; font-size: 13.5px; }
+  .field label { flex: none; }
+  .field .hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .field select { flex: 1; max-width: 230px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 7px 8px; }
+  .field input[type=range] { flex: 1; max-width: 190px; accent-color: var(--accent); }
+  .val { width: 44px; text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .note { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 6px 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .chip { background: var(--panel2); border: 1px solid var(--line); border-radius: 20px; padding: 4px 6px 4px 11px; font-size: 12.5px; display: flex; align-items: center; gap: 4px; }
+  .chip button, .fixrow button { background: none; border: none; color: var(--muted); padding: 0 4px; font-size: 14px; }
+  .fixrow { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 5px 0; border-bottom: 1px dashed var(--line); }
+  .fixrow .h { color: #ffb9a1; } .fixrow .m { color: #a8f5cf; }
+  .addrow { display: flex; gap: 6px; margin-top: 8px; }
+  .addrow input { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 7px 9px; font-size: 13px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 8px 0; font-size: 13px; line-height: 1.45; }
+
+  /* training */
+  .train { text-align: center; padding-top: 18px; }
+  .train .prompt { font-size: 24px; font-weight: 600; margin: 18px 6px 8px; line-height: 1.3; }
+  .train .count { color: var(--muted); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
+  .train .heard { min-height: 40px; color: var(--muted); font-size: 13px; margin-top: 10px; }
+  .meter { height: 6px; border-radius: 6px; background: #142131; overflow: hidden; margin: 18px auto; width: 70%; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--good); transition: width .08s; }
+  .progress { display: flex; gap: 4px; justify-content: center; margin: 12px 0; }
+  .progress i { width: 18px; height: 4px; border-radius: 4px; background: #1d2b3c; }
+  .progress i.done { background: var(--good); } .progress i.now { background: var(--accent); }
+  .train textarea, .train input.apps { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; color: var(--text); font: inherit; font-size: 13px; }
+  .results td { padding: 3px 6px; font-size: 13px; } .results { margin: 0 auto; }
+  .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #1d2b3c; border-top-color: var(--accent); animation: spin 1s linear infinite; margin: 30px auto 14px; }
+  ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: #1c2a3b; border-radius: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <span class="brand" id="brand">J.A.R.V.I.S.</span>
+  <span class="grow"></span>
+  <button class="icon-btn" id="holoBtn" title="Hologram projector">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7z"/><path d="M3.5 7 12 11.5 20.5 7M12 11.5v10"/></svg>
+  </button>
+  <button class="icon-btn" id="chatBtn" title="Chat (type instead of talking)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
+  </button>
+  <button class="icon-btn" id="settingsBtn" title="Settings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </button>
+</header>
+<div id="notices"></div>
+<div class="tasks" id="tasks"></div>
+
+<main>
+  <section class="stage">
+    <div class="orb" id="orb" data-state="starting" title="Click to talk">
+      <div class="halo"></div>
+      <div class="ripple"></div><div class="ripple"></div><div class="ripple"></div>
+      <svg viewBox="0 0 200 200">
+        <g class="r1"><circle cx="100" cy="100" r="97" stroke-width="1.4" stroke-dasharray="1.5 5.2" opacity=".55"/></g>
+        <g class="r2"><circle cx="100" cy="100" r="86" stroke-width="2.2" stroke-dasharray="70 22 18 22 120 30" opacity=".75" stroke-linecap="round"/></g>
+        <circle cx="100" cy="100" r="76" stroke-width=".8" opacity=".25"/>
+      </svg>
+      <div class="core"></div>
+    </div>
+    <div>
+      <div class="status"><div class="big" id="statusBig">Starting up…</div><div class="small" id="statusSmall">Loading voice and speech models</div></div>
+    </div>
+    <div class="caption" id="caption"></div>
+  </section>
+
+  <div class="controls">
+    <button class="round" id="micBtn" title="Microphone on/off"></button>
+    <button class="round" id="stopBtn" title="Stop talking" hidden>
+      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+    </button>
+  </div>
+
+  <section class="chat">
+    <div class="messages" id="messages"></div>
+    <form class="composer" id="composer">
+      <div class="suggest" id="suggest"></div>
+      <input id="input" placeholder="Type a message, or / for commands" autocomplete="off">
+      <button class="icon-btn active" type="submit" title="Send">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
+    </form>
+    <div class="chat-foot">
+      <span style="display:flex;align-items:center;gap:8px"><label class="switch"><input type="checkbox" id="speakTyped"><span></span></label> Speak replies to typed messages</span>
+      <button class="linky btn ghost" id="newConvo" style="padding:4px 8px;font-size:12px">New conversation</button>
+    </div>
+  </section>
+</main>
+
+<!-- settings -->
+<div class="panel" id="settings">
+  <header><h2>Settings</h2><span class="grow"></span><button class="icon-btn" data-close="settings">✕</button></header>
+  <div class="body" id="settingsBody"></div>
+</div>
+
+<!-- voice training -->
+<div class="panel" id="training">
+  <header><h2>Voice training</h2><span class="grow"></span><button class="icon-btn" id="trainClose">✕</button></header>
+  <div class="body"><div class="train" id="trainBody"></div></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+// "Jarvis" -> "J.A.R.V.I.S." (any name works: "Friday" -> "F.R.I.D.A.Y.")
+const dotted = (name) => name.replace(/[^A-Za-z0-9]/g, "").toUpperCase().split("").join(".") + ".";
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null) continue;
+    if (k === "class") n.className = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "text") n.textContent = v; else n.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) n.append(k);
+  return n;
+};
+const ICON = {
+  mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+  micOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 9v2a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.8-1M5 11a7 7 0 0 0 11.5 5.3M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/></svg>',
+};
+
+let api = null, S = { name: "Jarvis", state: "starting", speaking: false, snap: null, level: 0, shownLevel: 0 };
+let lastVoiceMsg = null;
+
+// ---------------------------------------------------------------- events from Python
+window.onJarvis = (kind, d) => {
+  if (kind === "state") setState(d.state);
+  else if (kind === "speaking") { S.speaking = d.on; render(); }
+  else if (kind === "level") S.level = d.value;
+  else if (kind === "message") addMessage(d);
+  else if (kind === "tool") addTool(d);
+  else if (kind === "notice") addNotice(d.text);
+  else if (kind === "ready") onReady(d);
+  else if (kind === "fatal") { setState("error"); $("statusBig").textContent = "Can't start"; $("statusSmall").textContent = d.text; $("dot").className = "dot err"; }
+  else if (kind === "training_progress") { const p = $("trainProgress"); if (p) p.textContent = d.text; }
+  else if (kind === "confirm") showConfirm(d);
+  else if (kind === "confirm_done") confirmDone(d);
+  else if (kind === "task") updateTask(d);
+  else if (kind === "settings") refreshSnapshot();
+  else if (kind === "ui") {
+    if (d.action === "open_settings") $("settingsBtn").click();
+    else if (d.action === "clear_chat") setTimeout(() => { $("messages").innerHTML = ""; }, 1200);
+  }
+};
+// a slash command changed settings: redraw the switches (and the settings panel, if it's open)
+async function refreshSnapshot() {
+  if (!api) return;
+  S.snap = await api.get_init();
+  $("speakTyped").checked = !!S.snap.settings.speak_typed_replies;
+  if ($("settings").classList.contains("open")) renderSettings();
+}
+
+// ---------------------------------------------------------------- "shall I...?" (risky commands ask first)
+let confirmBox = null;
+function showConfirm(c) {
+  if (confirmBox) confirmBox.remove();
+  S.confirm = c;
+  confirmBox = el("div", { class: "confirm" },
+    el("div", { class: "k", text: "Permission needed" }),
+    el("div", { class: "q", text: c.question }),
+    c.detail ? el("pre", { text: c.detail }) : null,
+    el("div", { class: "row" },
+      el("button", { class: "btn primary", text: "Yes, do it", onclick: () => answerConfirm(true) }),
+      el("button", { class: "btn", text: "No", onclick: () => answerConfirm(false) }),
+      el("span", { class: "note", text: c.voice ? "…or just say yes or no" : "" })));
+  document.body.append(confirmBox);
+}
+function answerConfirm(yes) {
+  if (S.confirm && api) api.answer_confirm(S.confirm.id, yes);
+}
+function confirmDone(d) {
+  if (S.confirm && S.confirm.id === d.id) { S.confirm = null; confirmBox?.remove(); confirmBox = null; }
+  const box = $("messages");
+  box.append(el("div", { class: "tool", text: d.answer ? "✓ You said yes" : "✕ Not done (no clear yes)" }));
+  box.scrollTop = box.scrollHeight;
+}
+addEventListener("keydown", (e) => { if (e.key === "Escape" && S.confirm) answerConfirm(false); });
+
+// ---------------------------------------------------------------- background jobs (diagnostics, scans)
+const tasks = {};
+function updateTask(t) {
+  let row = tasks[t.id];
+  if (!row) {
+    row = tasks[t.id] = el("div", { class: "task" },
+      el("div", { class: "tl" }, el("span", { class: "lbl" }), el("span", { class: "pc" })), el("div", { class: "tbar" }, el("i")));
+    $("tasks").append(row);
+  }
+  row.querySelector(".lbl").textContent = t.label;
+  row.querySelector(".pc").textContent = t.done ? "done" : t.percent == null ? "working…" : `${Math.round(t.percent)}%`;
+  row.classList.toggle("indet", t.percent == null && !t.done);
+  if (t.percent != null && !t.done) row.querySelector("i").style.width = t.percent + "%";
+  if (t.done && !row.classList.contains("done")) {
+    row.classList.add("done");
+    setTimeout(() => row.classList.add("fade"), 8000);
+    setTimeout(() => { row.remove(); delete tasks[t.id]; }, 8700);
+  }
+}
+
+function setState(state) { S.state = state; render(); }
+
+function render() {
+  const orb = $("orb");
+  orb.dataset.state = S.state;
+  orb.classList.toggle("speaking", S.speaking);
+  const name = S.name, big = $("statusBig"), small = $("statusSmall");
+  const text = {
+    starting: ["Starting up…", "Loading voice and speech models"],
+    idle: noMic() ? ["Type to talk", "No microphone found: click the orb to open the chat"] : [`Say “Hey ${name}”`, "or click the orb to talk"],
+    listening: ["Listening…", "Go ahead, I'm all ears"],
+    thinking: ["Thinking…", ""],
+    muted: ["Microphone off", "Click the orb or the mic button to talk"],
+    training: ["Voice training", "Learning how you speak"],
+    asking: ["Waiting for your OK", "Yes or no?"],
+    error: [big.textContent, small.textContent],
+  }[S.state] || [S.state, ""];
+  if (S.speaking) { big.textContent = "Speaking"; small.textContent = "Click ■ to stop"; }
+  else { big.textContent = text[0]; small.textContent = text[1]; }
+  $("stopBtn").hidden = !S.speaking;
+  const muted = S.state === "muted";
+  $("micBtn").innerHTML = muted ? ICON.micOff : ICON.mic;
+  $("micBtn").classList.toggle("off", muted);
+  $("micBtn").hidden = noMic();
+}
+
+// smooth mic level → orb
+(function tick() {
+  const target = (S.state === "listening" || S.state === "idle") ? S.level : 0;
+  S.shownLevel += (target - S.shownLevel) * 0.25;
+  S.level *= 0.9;
+  $("orb").style.setProperty("--lvl", S.shownLevel.toFixed(3));
+  requestAnimationFrame(tick);
+})();
+
+// ---------------------------------------------------------------- chat
+function addMessage(m) {
+  const box = $("messages");
+  if (m.role === "user") $("caption").textContent = `“${m.text}”`;
+  else $("caption").textContent = m.sections ? m.intro : m.text;
+  if (m.sections) return addRich(m);
+  const bubble = el("div", { class: `msg ${m.role}` }, m.text);
+  if (m.role === "user" && m.source === "voice") {
+    const heard = m.heard || m.text;
+    const meta = el("div", { class: "meta" }, "🎙 said",
+      el("button", { class: "linky", text: "Misheard?", onclick: () => openFixer(bubble, heard, m.text) }));
+    if (m.heard && m.heard !== m.text) meta.prepend(el("span", { text: `heard “${m.heard}” · ` }));
+    bubble.append(meta);
+  }
+  box.append(bubble);
+  box.scrollTop = box.scrollHeight;
+}
+
+// A reply with titled lists (/help, /model, /voice...). Click a /command in it to put it in the message box.
+function addRich(m) {
+  const bubble = el("div", { class: "msg assistant rich" }, m.intro ? el("div", { text: m.intro }) : null);
+  for (const s of m.sections) {
+    const sec = el("div", { class: "sec" }, el("h4", { text: s.title }));
+    for (const [left, right] of s.items) {
+      const cmd = left.startsWith("/");
+      sec.append(el("div", { class: "row" },
+        el("b", { class: cmd ? "cmd" : null, text: left, title: cmd ? "Click to use" : null,
+          onclick: cmd ? () => useCommand(left) : null }), el("span", { text: right || "" })));
+    }
+    bubble.append(sec);
+  }
+  $("messages").append(bubble);
+  if (!document.body.classList.contains("chat-open")) $("chatBtn").click();  // lists need the chat
+  $("messages").scrollTop = $("messages").scrollHeight - bubble.offsetHeight - 40;
+}
+function useCommand(text) {
+  // "/model <name>" -> "/model ", "/diag [light|deep]" -> "/diag "
+  const base = text.split(/[ ]+[<\[]/)[0].split(" / ")[0];
+  $("input").value = base + (base.includes(" ") ? "" : " ");
+  $("input").focus();
+  showSuggestions();
+}
+
+// ---------------------------------------------------------------- slash command autocomplete
+let suggestions = [], suggestAt = 0;
+const DEMO_SLASH = [{ name: "help", args: "[command or topic]", desc: "What I can do", aliases: [] },
+  { name: "model", args: "[name]", desc: "Show or switch the AI model", aliases: [] },
+  { name: "voice", args: "[name]", desc: "Show or switch my voice", aliases: [] },
+  { name: "diag", args: "[light|deep|sfc|dism|disk|network|status]", desc: "Run system diagnostics", aliases: [] }];
+function showSuggestions() {
+  const value = $("input").value, box = $("suggest");
+  const m = value.match(/^\/(\S*)$/);  // still typing the command's name
+  const all = (S.snap && S.snap.slash) || DEMO_SLASH;
+  suggestions = m ? all.filter((c) => c.name.startsWith(m[1].toLowerCase()) || c.aliases.some((a) => a.startsWith(m[1].toLowerCase()))) : [];
+  if (!suggestions.length) { box.classList.remove("open"); return; }
+  suggestAt = Math.min(suggestAt, suggestions.length - 1);
+  box.innerHTML = "";
+  suggestions.forEach((c, i) => box.append(el("div", { class: i === suggestAt ? "on" : null, onmousedown: (e) => { e.preventDefault(); pickSuggestion(i); } },
+    el("b", { text: "/" + c.name }), c.args ? el("i", { text: c.args }) : null, el("span", { text: c.desc }))));
+  box.classList.add("open");
+  box.children[suggestAt]?.scrollIntoView({ block: "nearest" });
+}
+function pickSuggestion(i) {
+  const c = suggestions[i];
+  if (!c) return false;
+  $("input").value = `/${c.name}${c.args ? " " : ""}`;
+  $("suggest").classList.remove("open");
+  if (!c.args) $("composer").requestSubmit();  // nothing more to type: run it
+  return true;
+}
+$("input").addEventListener("input", () => { suggestAt = 0; showSuggestions(); });
+$("input").addEventListener("blur", () => setTimeout(() => $("suggest").classList.remove("open"), 120));
+$("input").addEventListener("keydown", (e) => {
+  const open = $("suggest").classList.contains("open");
+  if (!open) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    suggestAt = (suggestAt + (e.key === "ArrowDown" ? 1 : suggestions.length - 1)) % suggestions.length;
+    showSuggestions();
+  } else if (e.key === "Tab" || (e.key === "Enter" && $("input").value.slice(1).toLowerCase() !== suggestions[suggestAt]?.name)) {
+    e.preventDefault();  // complete the name (Enter on a full name just sends it)
+    pickSuggestion(suggestAt);
+  } else if (e.key === "Escape") $("suggest").classList.remove("open");
+});
+
+function addTool(t) {
+  const args = Object.values(t.args || {}).join(", ");
+  const box = $("messages");
+  box.append(el("div", { class: "tool" }, "⚙ ", el("b", { text: t.name.replace(/_/g, " ") }), args ? ` (${args})` : "", ` → ${t.result}`));
+  box.scrollTop = box.scrollHeight;
+}
+
+function openFixer(bubble, heard, current) {
+  if (bubble.querySelector(".fixer")) return;
+  const input = el("input", { value: current, placeholder: "What did you actually say?" });
+  const done = async (redo) => {
+    const meant = input.value.trim();
+    if (!meant || meant === current) { fixer.remove(); return; }
+    const r = await api.fix_message(heard, meant, redo);
+    fixer.remove();
+    const bits = [];
+    if (r.fixes.length) bits.push("Fixes: " + r.fixes.map(f => `“${f.heard}” → “${f.meant}”`).join(", "));
+    if (r.words.length) bits.push("New words: " + r.words.join(", "));
+    toast(bits.length ? "Learned! " + bits.join(" · ") : "Thanks, noted.");
+    if (S.snap) { S.snap.profile = r.profile; }
+  };
+  const fixer = el("div", { class: "fixer" }, el("div", { class: "note", text: "What did you actually say? I'll learn from it." }), input,
+    el("div", { class: "row" },
+      el("button", { class: "btn primary", type: "button", text: "Fix & redo", onclick: () => done(true) }),
+      el("button", { class: "btn", type: "button", text: "Just learn it", onclick: () => done(false) }),
+      el("button", { class: "btn ghost", type: "button", text: "Cancel", onclick: () => fixer.remove() })));
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") done(true); });
+  bubble.append(fixer);
+  input.focus(); input.select();
+}
+
+$("composer").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("input").value.trim();
+  if (!text || !api) return;
+  $("input").value = "";
+  $("suggest").classList.remove("open");
+  api.send(text);
+});
+$("chatBtn").onclick = () => {
+  document.body.classList.toggle("chat-open");
+  $("chatBtn").classList.toggle("active", document.body.classList.contains("chat-open"));
+  if (document.body.classList.contains("chat-open")) setTimeout(() => $("input").focus(), 50);
+};
+function noMic() { return !!(S.snap && S.snap.has_mic === false); }
+$("orb").onclick = () => {
+  if (!api) return;
+  if (noMic()) { if (!document.body.classList.contains("chat-open")) $("chatBtn").click(); else $("input").focus(); }
+  else api.listen_now();
+};
+$("holoBtn").onclick = () => api && api.open_hologram();
+$("micBtn").onclick = () => api && api.set_mic(S.state === "muted");
+$("stopBtn").onclick = () => api && api.stop_speaking();
+$("newConvo").onclick = async () => { await api.new_conversation(); $("messages").innerHTML = ""; toast("Started a new conversation."); };
+$("speakTyped").onchange = (e) => saveSettings({ speak_typed_replies: e.target.checked });
+
+function addNotice(text) {
+  const n = el("div", { class: "notice" }, el("button", { text: "✕", onclick: () => n.remove() }), text);
+  $("notices").append(n);
+}
+
+let toastTimer;
+function toast(text) {
+  const t = $("toast"); t.textContent = text; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 4200);
+}
+
+// ---------------------------------------------------------------- startup
+async function onReady(snap) {
+  S.snap = snap; S.name = snap.name;
+  $("brand").textContent = dotted(snap.name);
+  document.title = snap.name;
+  $("dot").className = "dot on";
+  $("speakTyped").checked = !!snap.settings.speak_typed_replies;
+  if (snap.state) setState(snap.state);
+  (snap.notices || []).forEach(addNotice);
+  render();
+}
+
+async function boot(realApi) {
+  api = realApi;
+  const snap = await api.get_init();
+  S.name = snap.name; $("brand").textContent = dotted(snap.name);
+  if (snap.error) window.onJarvis("fatal", { text: snap.error });
+  else if (snap.ready) onReady(snap);
+  render();
+}
+window.addEventListener("pywebviewready", () => boot(window.pywebview.api));
+
+// ---------------------------------------------------------------- settings
+function saveSettings(changes) { return api.save_settings(changes).then((snap) => { S.snap = snap; return snap; }); }
+
+const WHISPER_LABELS = { "tiny.en": "Fastest", "base.en": "Fast", "small.en": "Accurate: best for accents", "medium.en": "Most accurate (slow)" };
+const sens = (t) => Math.round((0.85 - t) / 0.7 * 100);          // threshold → sensitivity %
+const thr = (s) => +(0.85 - 0.7 * s / 100).toFixed(2);            // sensitivity % → threshold
+
+function slider(label, min, max, step, value, fmt, onchange, hint) {
+  const out = el("span", { class: "val", text: fmt(value) });
+  const input = el("input", { type: "range", min, max, step, value });
+  input.addEventListener("input", () => out.textContent = fmt(+input.value));
+  input.addEventListener("change", () => onchange(+input.value));
+  return el("div", { class: "field" }, el("div", {}, el("label", { text: label }), hint ? el("div", { class: "hint", text: hint }) : null), input, out);
+}
+function toggle(label, checked, onchange, hint) {
+  const input = el("input", { type: "checkbox" }); input.checked = checked;
+  input.addEventListener("change", () => onchange(input.checked));
+  return el("div", { class: "field" }, el("div", {}, el("label", { text: label }), hint ? el("div", { class: "hint", text: hint }) : null),
+    el("label", { class: "switch" }, input, el("span")));
+}
+function select(label, options, value, onchange, hint) {
+  const s = el("select");
+  let group = null;
+  for (const o of options) {
+    if (o.group && (!group || group.label !== o.group)) { group = el("optgroup", { label: o.group }); s.append(group); }
+    const opt = el("option", { value: o.value, text: o.label }); if (o.value === value) opt.selected = true;
+    (o.group ? group : s).append(opt);
+  }
+  s.addEventListener("change", () => onchange(s.value));
+  return el("div", { class: "field" }, el("div", {}, el("label", { text: label }), hint ? el("div", { class: "hint", text: hint }) : null), s);
+}
+const GROUPS = { "en_GB-alan-medium": "Alan", "en_GB-semaine-medium": "Semaine (expressive)", "en_GB-vctk-medium": "VCTK (English accents)" };
+
+function renderSettings() {
+  const snap = S.snap, st = snap.settings, body = $("settingsBody");
+  body.innerHTML = "";
+  if (!snap.ready) { body.append(el("p", { class: "note", text: "Still starting up…" })); return; }
+
+  // Voice
+  const voiceOpts = snap.voices.map(v => ({ value: v.id, label: v.label,
+    group: v.id.startsWith("windows") ? "Windows voices" : (GROUPS[v.voice] || v.voice) }));
+  body.append(el("div", { class: "section" }, el("h3", { text: "Voice" }),
+    select("Voice", voiceOpts, snap.voice_id, async (id) => { S.snap = await api.choose_voice(id); }),
+    slider("Speed", -10, 10, 1, st.speech_rate, (v) => (v > 0 ? "+" : "") + v, (v) => saveSettings({ speech_rate: v })),
+    toggle("AI effect", st.voice_effect === "ai", (on) => saveSettings({ voice_effect: on ? "ai" : "none" }).then(() => api.preview_voice()),
+      "A subtle synthetic shimmer"),
+    el("div", { class: "field" }, el("span"), el("button", { class: "btn", text: "▶ Preview voice", onclick: () => api.preview_voice() }))));
+
+  // Listening
+  const listen = el("div", { class: "section" }, el("h3", { text: "Listening" }));
+  if (snap.has_mic) {
+    listen.append(
+      select("Microphone", [{ value: "", label: "Windows default" }, ...snap.mics.map(m => ({ value: m, label: m }))],
+        st.input_device || "", (v) => saveSettings({ input_device: v || null }).then(() => toast("Restart Jarvis to switch microphones."))),
+      slider("Wake word sensitivity", 0, 100, 1, sens(snap.wake_threshold), (v) => v + "%",
+        (v) => saveSettings({ wake_threshold: thr(v) }), "Higher hears you more easily, but may wake by mistake"));
+    if (snap.profile.personal_wake) listen.append(el("p", { class: "note" }, "✓ Personal wake word check is on (from voice training). ",
+      el("button", { class: "linky", text: "Turn off", onclick: async () => { S.snap = await api.turn_off_personal_wake(); renderSettings(); } })));
+    listen.append(
+      slider("Pause before I reply", 0.5, 2.0, 0.1, st.pause_seconds, (v) => v.toFixed(1) + "s", (v) => saveSettings({ pause_seconds: v }),
+        "Raise it if I cut you off mid-sentence"),
+      select("Speech recognition", snap.whisper_models.map(m => ({ value: m, label: `${m}: ${WHISPER_LABELS[m] || ""}` })),
+        st.whisper_model, (v) => { toast("Switching speech model…"); saveSettings({ whisper_model: v }).then(() => toast("Speech model switched.")); }),
+      slider("Follow-up listening", 0, 10, 1, st.follow_up_seconds, (v) => v ? v + "s" : "off", (v) => saveSettings({ follow_up_seconds: v }),
+        "Keep listening this long after a reply"));
+  } else listen.append(el("p", { class: "note", text: "No microphone found. You can still type in the chat." }));
+  body.append(listen);
+
+  // Personalise
+  const p = snap.profile, perso = el("div", { class: "section" }, el("h3", { text: "Make it understand you" }));
+  perso.append(el("p", { class: "note", text: "Accent, lisp, or apps with odd names? Train Jarvis on your voice, and teach it your words and fixes." }));
+  if (p.trained) perso.append(el("div", { class: "card" },
+    `Last trained ${p.trained.date}: understood ${p.trained.accuracy}% of your words with ${p.trained.model}.`));
+  perso.append(el("button", { class: "btn primary", text: p.trained ? "Train again" : "🎙 Train on my voice (2 min)", disabled: snap.has_mic ? null : "", onclick: openTraining }));
+
+  const chips = el("div", { class: "chips" });
+  p.vocabulary.forEach(w => chips.append(el("span", { class: "chip" }, w,
+    el("button", { title: "Remove", text: "×", onclick: async () => { S.snap.profile = await api.remove_word(w); renderSettings(); } }))));
+  const wordIn = el("input", { placeholder: "Add a word, e.g. qBittorrent" });
+  const addWord = async () => { if (wordIn.value.trim()) { S.snap.profile = await api.add_word(wordIn.value); renderSettings(); } };
+  wordIn.addEventListener("keydown", (e) => e.key === "Enter" && addWord());
+  perso.append(el("h3", { text: "Your words", style: "margin-top:18px" }),
+    el("p", { class: "note", text: "Names and apps you say often. The speech model expects them and spells them your way." }),
+    chips, el("div", { class: "addrow" }, wordIn, el("button", { class: "btn", text: "Add", onclick: addWord })));
+
+  const fixes = el("div");
+  Object.entries(p.corrections).forEach(([h, m]) => fixes.append(el("div", { class: "fixrow" },
+    el("span", { class: "h", text: `“${h}”` }), "→", el("span", { class: "m grow", text: m }),
+    el("button", { title: "Remove", text: "×", onclick: async () => { S.snap.profile = await api.remove_fix(h); renderSettings(); } }))));
+  if (!Object.keys(p.corrections).length) fixes.append(el("p", { class: "note", text: "None yet. Click “Misheard?” under anything you said in the chat to teach me." }));
+  const hIn = el("input", { placeholder: "When I hear…" }), mIn = el("input", { placeholder: "you meant…" });
+  perso.append(el("h3", { text: "Fixes", style: "margin-top:18px" }), fixes,
+    el("div", { class: "addrow" }, hIn, mIn, el("button", { class: "btn", text: "Add", onclick: async () => {
+      if (hIn.value.trim() && mIn.value.trim()) { S.snap.profile = await api.add_fix(hIn.value, mIn.value); renderSettings(); } } })));
+  body.append(perso);
+
+  // Holograms
+  const momentum = Math.round((st.hologram_momentum ?? 0.7) * 100);
+  body.append(el("div", { class: "section" }, el("h3", { text: "Holograms" }),
+    slider("Spin momentum", 0, 150, 10, momentum, (v) => v ? v + "%" : "off", (v) => saveSettings({ hologram_momentum: v / 100 }),
+      "How far a hologram keeps spinning after you flick it"),
+    el("div", { class: "field" }, el("span"), el("button", { class: "btn", text: "Open the projector", onclick: () => api.open_hologram() }))));
+
+  // Commands
+  const protocols = snap.protocols || [];
+  body.append(el("div", { class: "section" }, el("h3", { text: "Commands" }),
+    toggle("Ask before running commands", st.confirm_commands !== false, (on) => saveSettings({ confirm_commands: on }),
+      "Shutting down, deleting things and force-quitting always ask first, whatever this says"),
+    el("p", { class: "note", text: "Try: “light system diagnostics” (SFC) · “deep system diagnostics” (DISM, then SFC) · " +
+      "“run SFC diag” · “run DISM” · “check disk” · “network check” · “system status” · “what's using my CPU” · " +
+      "“take a screenshot” · “lock the computer” · “clean up temp files” · “close yourself” · “restart yourself” · " +
+      "“make a hologram of a jet engine”." }),
+    protocols.length ? el("div", { class: "note", text: "Protocols: say the name, then “protocol”:" }) : null,
+    protocols.length ? el("div", { class: "chips" }, ...protocols.map((n) => el("span", { class: "chip", style: "padding:4px 11px", text: n }))) : null,
+    el("p", { class: "note", text: "Add your own protocols in config.json." })));
+
+  body.append(el("div", { class: "section" }, el("h3", { text: "About" }),
+    el("p", { class: "note", text: `Brain: ${st.llm_model} via Ollama. Everything runs on this PC. Your voice profile lives in the profile folder and is never uploaded.` })));
+}
+
+$("settingsBtn").onclick = () => { if (S.snap) renderSettings(); $("settings").classList.add("open"); };
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => $(b.dataset.close).classList.remove("open"));
+
+// ---------------------------------------------------------------- voice training
+let T = null;
+function openTraining() {
+  $("training").classList.add("open");
+  const body = $("trainBody"); body.innerHTML = "";
+  const apps = el("input", { class: "apps", placeholder: "e.g. qBittorrent, Discord, Minecraft" });
+  body.append(
+    el("div", { class: "prompt", style: "font-size:20px" }, "Let's tune me to your voice"),
+    el("p", { class: "note", style: "max-width:330px;margin:10px auto" }, "Takes about 2 minutes. Find a quiet spot and talk the way you normally do: don't put on a ‘clear’ voice, I need to learn the real one."),
+    el("div", { class: "card", style: "text-align:left" },
+      el("div", { text: "Apps or names you'll say often (optional):" }), el("div", { style: "height:8px" }), apps,
+      el("div", { class: "note", text: "I'll ask you to say these too, so I learn how you pronounce them." })),
+    el("ol", { class: "note", style: "text-align:left;max-width:330px;margin:14px auto" },
+      el("li", { text: "Say “Hey Jarvis” 5 times" }), el("li", { text: "Read a few short phrases" }), el("li", { text: "I work out what I mishear and tune myself" })),
+    el("button", { class: "btn primary", text: "Start", onclick: async () => {
+      T = await api.training_start(apps.value);
+      T.step = "wake"; T.i = 0; T.results = [];
+      runStep();
+    } }));
+}
+
+function progressDots(total, now) {
+  const p = el("div", { class: "progress" });
+  for (let i = 0; i < total; i++) p.append(el("i", { class: i < now ? "done" : i === now ? "now" : "" }));
+  return p;
+}
+
+async function runStep() {
+  if (!T) return;
+  const body = $("trainBody"); body.innerHTML = "";
+  const wake = T.step === "wake";
+  const total = wake ? T.wake_repeats : T.phrases.length;
+  const text = wake ? `“Hey ${S.name}”` : `“${T.phrases[T.i]}”`;
+  const heard = el("div", { class: "heard", text: "Listening… speak whenever you're ready." });
+  body.append(
+    el("div", { class: "count", text: wake ? `Wake word · ${T.i + 1} of ${total}` : `Phrase ${T.i + 1} of ${total}` }),
+    progressDots(total, T.i),
+    el("div", { class: "note", text: wake ? "Say:" : "Read this out loud:" }),
+    el("div", { class: "prompt", text }),
+    el("div", { class: "meter" }, el("i", { id: "trainMeter" })),
+    heard,
+    el("div", { style: "display:flex;gap:8px;justify-content:center;margin-top:16px" },
+      el("button", { class: "btn ghost", text: "Skip", onclick: () => next() })));
+  const r = await api.training_record(T.step, T.i);
+  if (!T) return;
+  if (!r.ok) { heard.textContent = r.message; setTimeout(runStep, 1400); return; }
+  heard.textContent = wake ? `Got it ✓` : `I heard: “${r.heard || "…nothing clear"}”`;
+  setTimeout(next, wake ? 650 : 1500);
+}
+
+function next() {
+  if (!T) return;
+  T.i++;
+  const total = T.step === "wake" ? T.wake_repeats : T.phrases.length;
+  if (T.i < total) return runStep();
+  if (T.step === "wake") { T.step = "phrase"; T.i = 0; return runStep(); }
+  analyze();
+}
+
+async function analyze() {
+  const body = $("trainBody"); body.innerHTML = "";
+  body.append(el("div", { class: "spinner" }), el("div", { class: "prompt", style: "font-size:18px", text: "Tuning myself to you…" }),
+    el("div", { class: "note", id: "trainProgress", text: "Crunching the recordings" }));
+  const r = await api.training_finish();
+  T = null;
+  body.innerHTML = "";
+  if (r.error) { body.append(el("div", { class: "prompt", style: "font-size:18px", text: "Hmm, that didn't work" }), el("p", { class: "note", text: r.error })); return; }
+  S.snap = r.snapshot;
+  const models = el("table", { class: "results" });
+  for (const [name, m] of Object.entries(r.models)) models.append(el("tr", {},
+    el("td", { text: name + (name === r.settings.whisper_model ? " ✓" : "") }), el("td", { text: `${m.accuracy}% of words` }), el("td", { class: "note", text: `${m.seconds}s each` })));
+  const fixes = r.fixes.length ? el("div", {}, ...r.fixes.map(f => el("div", { class: "fixrow" }, el("span", { class: "h", text: `“${f.heard}”` }), "→", el("span", { class: "m", text: f.meant }))))
+    : el("p", { class: "note", text: "No consistent mishearings. Nice and clear!" });
+  body.append(
+    el("div", { class: "prompt", style: "font-size:20px" }, `I understand ${r.accuracy}% of your words now`),
+    el("div", { class: "card", style: "text-align:left" }, el("b", { text: "Speech recognition" }), models,
+      el("div", { class: "note", text: "I picked the fastest model that understands you nearly as well as the best one." })),
+    el("div", { class: "card", style: "text-align:left" }, el("b", { text: "Wake word" }),
+      el("div", { class: "note", text: `Your “Hey ${S.name}” scored ${r.wake_scores.join(", ")}. ` +
+        (r.wake_note || `Sensitivity tuned to you (trigger at ${r.settings.wake_threshold}). Personal voice check: ${r.wake_check || "off"}.`) })),
+    el("div", { class: "card", style: "text-align:left" }, el("b", { text: "Fixes I learned" }), fixes),
+    el("div", { class: "card", style: "text-align:left" }, el("b", { text: "Your rhythm" }),
+      el("div", { class: "note", text: `I'll wait ${r.pause_seconds}s of quiet before deciding you've finished.` })),
+    el("button", { class: "btn primary", text: "Done", onclick: () => { $("training").classList.remove("open"); if ($("settings").classList.contains("open")) renderSettings(); } }));
+}
+
+$("trainClose").onclick = () => { if (T) api.training_cancel(); T = null; $("training").classList.remove("open"); };
+// live level meter during training
+setInterval(() => { const m = $("trainMeter"); if (m) m.style.width = Math.min(100, S.level * 140) + "%"; }, 60);
+
+// ---------------------------------------------------------------- demo mode (opened in a normal browser)
+setTimeout(() => {
+  if (api) return;
+  const voices = [{ id: "piper|en_GB-alan-medium|", label: "Alan (British male)", voice: "en_GB-alan-medium" },
+    { id: "piper|en_GB-semaine-medium|obadiah", label: "Obadiah (British male, deep and measured)", voice: "en_GB-semaine-medium" },
+    { id: "windows||Microsoft David Desktop", label: "Windows: David Desktop", voice: "" }];
+  const snap = { name: "Jarvis", ready: true, state: "idle", has_mic: true, voices, voice_id: voices[1].id, mics: ["Microphone Array (Realtek(R) Au"],
+    whisper_models: ["base.en", "small.en"], wake_threshold: 0.4, notices: [], protocols: ["clean slate", "goodnight", "house party", "lockdown"],
+    settings: { speech_rate: 1, voice_effect: "ai", pause_seconds: 1.0, whisper_model: "small.en", follow_up_seconds: 5, speak_typed_replies: true, input_device: null, llm_model: "gemma4:e4b", confirm_commands: true, hologram_momentum: 0.7 },
+    profile: { vocabulary: ["qBittorrent", "Discord"], corrections: { "cubic toilet": "qBittorrent" }, trained: { date: "2026-12-05", accuracy: 94, model: "small.en" }, personal_wake: true } };
+  const ok = () => Promise.resolve(snap);
+  boot({ get_init: ok, save_settings: ok, choose_voice: ok, turn_off_personal_wake: ok, preview_voice() {}, listen_now() { setState("listening"); },
+    set_mic(on) { setState(on ? "idle" : "muted"); }, stop_speaking() { S.speaking = false; render(); }, new_conversation: ok,
+    send(t) { onJarvis("message", { role: "user", text: t, source: "typed" }); setState("thinking");
+      setTimeout(() => { onJarvis("message", { role: "assistant", text: "Demo mode: open me with start.bat for real answers." }); setState("idle"); }, 700); },
+    add_word: () => Promise.resolve(snap.profile), remove_word: () => Promise.resolve(snap.profile), add_fix: () => Promise.resolve(snap.profile), remove_fix: () => Promise.resolve(snap.profile),
+    fix_message: () => Promise.resolve({ fixes: [{ heard: "cubic toilet", meant: "qBittorrent" }], words: ["qBittorrent"], profile: snap.profile }),
+    training_start: () => Promise.resolve({ wake_repeats: 5, phrases: ["Open Spotify", "Set a timer for six minutes"] }),
+    training_record: () => new Promise(r => setTimeout(() => r({ ok: true, score: .9, heard: "Open Spotify" }), 900)),
+    training_finish: () => Promise.resolve({ accuracy: 94, models: { "base.en": { accuracy: 71, seconds: .4 }, "small.en": { accuracy: 94, seconds: 1.1 } },
+      settings: { whisper_model: "small.en", wake_threshold: .32 }, wake_scores: [.61, .55, .8, .47, .7], wake_check: "on", fixes: [{ heard: "thix", meant: "six" }], pause_seconds: 1.1, snapshot: snap }),
+    training_cancel() {}, open_hologram() { toast("Holograms open in the Jarvis window."); },
+    answer_confirm(id, yes) { onJarvis("confirm_done", { id, answer: yes }); } }).then(() => {
+      onJarvis("message", { role: "user", text: "Open Q-bit towards", heard: "Open Q-bit towards", source: "voice" });
+      onJarvis("tool", { name: "open_app", args: { name: "qBittorrent" }, result: "Opening qBittorrent." });
+      onJarvis("message", { role: "assistant", text: "Opening qBittorrent." });
+    });
+}, 1200);
+</script>
+</body>
+</html>

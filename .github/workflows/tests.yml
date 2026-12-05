@@ -1,0 +1,24 @@
+name: Tests
+
+# Runs the tests on every pull request and every push to main.
+# They only need Python's standard library (and Node.js, already on GitHub's machines, to check the page
+# scripts), so nothing is installed: no Ollama, microphone or speakers needed.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest   # Jarvis is Windows-only (it uses the Windows API)
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Run the tests
+        run: python -m unittest -v

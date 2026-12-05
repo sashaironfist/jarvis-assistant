@@ -237,7 +237,25 @@ That's all. The AI sees the description and calls the method when it fits. Retur
 
 For a simple action whose result can be spoken as-is ("Opening Spotify."), add `final=True` to `@tool(...)`. Jarvis then speaks the result directly instead of asking the AI to phrase it, which saves a few seconds. If the action fails, return a string starting with `Error` so the AI explains the problem.
 
-The window is a single web page, `jarvis/ui/index.html`, talking to `jarvis/gui.py`. Open it in a normal browser to see a demo version. The hologram projector is `jarvis/ui/holo.html` (three.js), driven by `jarvis/hologram.py`. Instant phrases live in `jarvis/commands.py`.
+The window is a single web page, `jarvis/ui/index.html`, talking to `jarvis/gui.py`. Open it in a normal browser to see a demo version. The hologram projector is `jarvis/ui/holo.html` (three.js), driven by `jarvis/hologram.py`. Instant phrases live in `jarvis/commands.py`. Slash commands live in `jarvis/slash.py`: add a method marked `@command(...)` and it shows up in `/help` and the chat's suggestions.
+
+## Tests
+
+```powershell
+.\.venv\Scripts\python -m unittest
+```
+
+They take about a second, and don't need Ollama, a microphone or speakers. They never run anything on your PC or touch your `profile/`, because the AI, the tools and the window are replaced with stand-ins. They check:
+
+- the instant phrases, and that ordinary requests still go to the AI;
+- slash commands;
+- that only a clear yes counts, and that shutting down or deleting always asks first;
+- holograms;
+- voice fixes;
+- settings;
+- that the window's pages parse (needs [Node.js](https://nodejs.org); skipped without it).
+
+GitHub runs them on every pull request and every push to `main`.
 
 ## Troubleshooting
 

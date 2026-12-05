@@ -71,5 +71,15 @@ if ($installed -notmatch [regex]::Escape($model)) {
     if ($LASTEXITCODE -ne 0) { Stop-Setup "Couldn't download $model." }
 }
 
+# 5. Desktop shortcut (optional)
 Write-Host ""
-Write-Host "All set! Double-click start.bat and say 'Hey Jarvis'." -ForegroundColor Green
+$answer = Read-Host "Put a J.A.R.V.I.S. shortcut on your desktop? (Y/n)"
+if ($answer -notmatch '^\s*n') {
+    & $venvPython -m jarvis --make-shortcut
+    if ($LASTEXITCODE -ne 0) { Write-Host "Couldn't make the shortcut. You can try later: start.bat --make-shortcut" -ForegroundColor Yellow }
+} else {
+    Write-Host "No shortcut. Make one any time with: start.bat --make-shortcut"
+}
+
+Write-Host ""
+Write-Host "All set! Double-click start.bat (or the desktop shortcut): the Jarvis window opens. Say 'Hey Jarvis' or click the orb." -ForegroundColor Green

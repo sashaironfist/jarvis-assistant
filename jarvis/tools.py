@@ -3,6 +3,9 @@
 Every Toolbox method marked with @tool becomes a function the AI can call.
 To add your own, write a method, decorate it with @tool, describe its
 parameters, and return a short string: the AI turns that into a spoken reply.
+
+Anything risky (running a command, shutting down, deleting) asks you first through
+self.host.confirm(), which shows a card in the window and, if you spoke, listens for "yes".
 """
 
 import ctypes
@@ -15,10 +18,12 @@ import threading
 import urllib.parse
 import urllib.request
 import webbrowser
+from pathlib import Path
 
+from . import pc
 from .config import ROOT
 
-CREATE_NO_WINDOW = 0x08000000
+CREATE_NO_WINDOW = pc.CREATE_NO_WINDOW
 
 
 def tool(description, final=False, **params):
@@ -40,13 +45,7 @@ def tool(description, final=False, **params):
 # ---------------------------------------------------------------- helpers
 
 def _powershell(script, env_extra=None, timeout=30):
-    env = dict(os.environ, **(env_extra or {}))
-    result = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-         "[Console]::OutputEncoding = [Text.Encoding]::UTF8; " + script],
-        capture_output=True, timeout=timeout, env=env, creationflags=CREATE_NO_WINDOW,
-    )
-    return result.stdout.decode("utf-8", errors="replace").strip()
+    return pc.powershell(script, env_extra, timeout)[1]
 
 
 # Windows virtual-key codes for the media and volume keys
@@ -81,6 +80,7 @@ BUILTIN_APPS = {
     "explorer": "explorer.exe",
     "files": "explorer.exe",
     "command prompt": "cmd.exe",
+    "terminal": "wt.exe",
     "settings": "ms-settings:",
     "control panel": "control.exe",
 }
@@ -92,6 +92,23 @@ APP_ALIASES = {
     "store": "microsoft store",
 }
 
+# Commands that only look things up. Anything else asks first (and deleting, formatting,
+# shutting down and the like always ask, whatever the settings say).
+READ_ONLY = re.compile(
+    r"^\s*(get-|test-|measure-|select-|where-|sort-|format-|resolve-|find-|compare-|group-|out-string|"
+    r"write-output|echo|ipconfig(?!\s*/(release|renew|flushdns))|ping|tracert|nslookup|systeminfo|whoami|hostname|"
+    r"tasklist|netstat|dir|ls|type|cat|winget\s+(list|search|show)|powercfg\s+/(a|batteryreport|energy)|wmic\s+\S+\s+get)",
+    re.I)
+NEVER_KILL = {"system", "smss", "csrss", "wininit", "winlogon", "services", "lsass", "svchost", "dwm",
+              "explorer", "fontdrvhost", "registry", "memcompression", "msmpeng"}
+
+
+def looks_read_only(command):
+    if re.search(r"[>]|\|\s*(set|out-file|add-content|remove|stop|clear)", command, re.I):
+        return False
+    segments = [s for s in re.split(r";|&&|\|\||\|", command) if s.strip()]
+    return bool(segments) and all(READ_ONLY.match(s) for s in segments)
+
 
 def _best_match(query, names):
     q = APP_ALIASES.get(query, query)
@@ -99,9 +116,12 @@ def _best_match(query, names):
     if q in by_lower:
         return by_lower[q]
     candidates = [n.lower() for n in names if "uninstall" not in n.lower()]
+    squash = lambda s: re.sub(r"[^a-z0-9]", "", s)  # "Q-bit" -> "qbit", matches "qbittorrent"
+    sq = squash(q)
     for rule in (lambda n: n.startswith(q),
                  lambda n: q in n,
-                 lambda n: all(word in n for word in q.split())):
+                 lambda n: all(word in n for word in q.split()),
+                 lambda n: len(sq) >= 3 and squash(n).startswith(sq)):
         hits = [n for n in candidates if rule(n)]
         if hits:
             return by_lower[min(hits, key=len)]
@@ -113,20 +133,25 @@ def _best_match(query, names):
     return None
 
 
-class _PowerStatus(ctypes.Structure):
-    _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte),
-                ("BatteryLifePercent", ctypes.c_ubyte), ("SystemStatusFlag", ctypes.c_ubyte),
-                ("BatteryLifeTime", ctypes.c_ulong), ("BatteryFullLifeTime", ctypes.c_ulong)]
+class _NoHost:
+    """Stand-in when the Toolbox is used on its own (tests): never confirms anything."""
+    def announce(self, text): print(text)
+    def confirm(self, question, detail=""): return False
+    def task(self, task_id, label, percent=None, done=False): pass
+    def control(self, action): return "Error: not available here."
+    def hologram(self, action, text=""): return "Error: holograms need the Jarvis window."
 
 
 # ---------------------------------------------------------------- the tools
 
 class Toolbox:
-    def __init__(self, cfg, announce):
+    def __init__(self, cfg, host=None):
         self.cfg = cfg
-        self.announce = announce  # speaks a message later, e.g. when a timer ends
+        self.host = host or _NoHost()
         self.notes_path = (ROOT / cfg["notes_file"]).resolve()
         self._apps = None
+        from .diagnostics import Diagnostics
+        self.diagnostics = Diagnostics(self.host.announce, self.host.task)
         self._schemas = self._build_schemas()
 
     # ---- plumbing
@@ -138,6 +163,8 @@ class Toolbox:
             if not meta:
                 continue
             description, params, _ = meta
+            if "{protocols}" in description:
+                description = description.format(protocols=", ".join(self.cfg.get("protocols", {})) or "none")
             properties, required = {}, []
             for pname, spec in params.items():
                 ptype, pdesc = spec[0], spec[1]
@@ -174,6 +201,12 @@ class Toolbox:
         except Exception as e:  # a tool failing must never crash the assistant
             return f"Error while running {name}: {e}"
 
+    def _ask(self, question, detail="", always=False):
+        """Ask before acting. Things that can't be undone always ask; the rest follow the setting."""
+        if always or self.cfg.get("confirm_commands", True):
+            return self.host.confirm(question, detail)
+        return True
+
     def _start_apps(self):
         """Everything in the Start menu (including Store apps): {name: AppID}."""
         if self._apps is None:
@@ -207,17 +240,35 @@ class Toolbox:
         name = name.strip()
         if len(name) < 3:
             return "Error: that name is too short to match safely."
+        if name.lower() in (self.cfg["name"].lower(), "yourself", "jarvis"):
+            return self.host.control("quit")
         script = (
             "$n = [WildcardPattern]::Escape($env:JARVIS_TARGET); "
-            "$p = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and "
+            "$p = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -ne $env:JARVIS_PID -and "
             "($_.ProcessName -like \"*$n*\" -or $_.MainWindowTitle -like \"*$n*\") }; "
             "foreach ($x in $p) { [void]$x.CloseMainWindow(); $x.ProcessName }"
         )
-        closed = sorted({line.strip() for line in
-                         _powershell(script, {"JARVIS_TARGET": name}).splitlines() if line.strip()})
+        out = _powershell(script, {"JARVIS_TARGET": name, "JARVIS_PID": str(os.getpid())})
+        closed = sorted({line.strip() for line in out.splitlines() if line.strip()})
         if not closed:
             return f"Error: no open window matched {name}."
         return "Closed " + ", ".join(closed) + "."
+
+    @tool("Force-stop a frozen or misbehaving program (it won't get a chance to save). Asks the user first.",
+          name=("string", "The program's name, e.g. chrome or notepad"))
+    def force_quit(self, name):
+        target = name.strip().lower().removesuffix(".exe")
+        if len(target) < 3 or target in NEVER_KILL:
+            return f"Error: I won't force-stop {name}: Windows needs it."
+        out = _powershell("Get-Process | Where-Object { $_.ProcessName -like \"*$env:J_T*\" -and $_.Id -ne $env:J_PID }"
+                          " | Select-Object -ExpandProperty ProcessName -Unique", {"J_T": target, "J_PID": str(os.getpid())})
+        names = [n for n in out.splitlines() if n.strip() and n.strip().lower() not in NEVER_KILL]
+        if not names:
+            return f"Error: nothing called {name} is running."
+        if not self._ask(f"Force-stop {', '.join(names)}? Anything unsaved will be lost.", always=True):
+            return "Cancelled: I left it running."
+        _powershell("Stop-Process -Name $env:J_N.Split(',') -Force -ErrorAction SilentlyContinue", {"J_N": ",".join(names)})
+        return f"Force-stopped {', '.join(names)}."
 
     # ---- web
 
@@ -245,6 +296,15 @@ class Toolbox:
         label = {"youtube": "YouTube", "images": "images", "maps": "maps"}.get(where, "the web")
         return f"Searching {label} for {query}."
 
+    @tool("Look up a person, place, thing or event on Wikipedia, for facts you're unsure of or that may be recent.",
+          topic=("string", "What to look up"))
+    def look_up(self, topic):
+        found = pc.wikipedia_summary(topic)
+        if not found:
+            return f"Error: Wikipedia has nothing on {topic}."
+        title, text = found
+        return f"From Wikipedia's article '{title}': {text}"
+
     @tool("Get the current weather.",
           city=("string", "City name; leave out for the user's own location", False))
     def get_weather(self, city=""):
@@ -258,7 +318,7 @@ class Toolbox:
         report = re.sub(r"[←-⇿]", "", report)  # drop wind-direction arrows
         return re.sub(r"\+(\d)", r"\1", report)           # "+8°C" -> "8°C"
 
-    # ---- sound and media
+    # ---- sound, media and screen
 
     @tool("Change the system volume.", final=True,
           action=(["up", "down", "set", "mute"], "up/down a step, set to a level, or toggle mute"),
@@ -288,6 +348,90 @@ class Toolbox:
         _press(VK[action])
         return said[action]
 
+    @tool("Change the screen brightness (laptop screens).", final=True,
+          action=(["up", "down", "set"], "Brighter, dimmer, or set a level"),
+          level=("integer", "Brightness from 0 to 100; only for 'set'", False))
+    def brightness(self, action, level=None):
+        new = pc.set_brightness(level=level if action == "set" else None,
+                                step={"up": 20, "down": -20}.get(action, 0))
+        if new is None:
+            return "Error: this screen's brightness can't be changed from here (external monitors usually can't)."
+        return f"Brightness at {new} percent."
+
+    @tool("Manage windows: minimize everything (show the desktop), bring them back, switch app, "
+          "snap the current window left or right, maximize it, or close it.", final=True,
+          action=(["minimize_all", "restore_all", "switch", "snap_left", "snap_right", "maximize", "close_window"],
+                  "What to do"))
+    def windows(self, action):
+        k = pc
+        keys = {"minimize_all": (k.VK_LWIN, 0x44), "restore_all": (k.VK_LWIN, k.VK_SHIFT, 0x4D),
+                "switch": (k.VK_MENU, k.VK_TAB), "snap_left": (k.VK_LWIN, k.VK_LEFT),
+                "snap_right": (k.VK_LWIN, k.VK_RIGHT), "maximize": (k.VK_LWIN, k.VK_UP),
+                "close_window": (k.VK_MENU, k.VK_F4)}
+        if action not in keys:
+            return f"Error: unknown action {action}."
+        if action == "close_window" and pc.foreground_is_mine():
+            return "Error: the active window is mine. Click the window you want closed, then ask again."
+        pc.hotkey(*keys[action])
+        return {"minimize_all": "Clean slate.", "restore_all": "Windows restored.", "switch": "Switched.",
+                "snap_left": "Snapped left.", "snap_right": "Snapped right.", "maximize": "Maximized.",
+                "close_window": "Closed it."}[action]
+
+    @tool("Take a screenshot of the whole screen and save it in Pictures\\Screenshots.", final=True)
+    def screenshot(self):
+        path = pc.screenshot(pc.known_folders()["screenshots"])
+        return f"Screenshot saved in your Screenshots folder as {path.stem}."
+
+    @tool("Type text into the window the user is working in, as if typed on the keyboard (dictation).", final=True,
+          text=("string", "Exactly what to type"))
+    def type_text(self, text):
+        if pc.foreground_is_mine():
+            return "Error: click the window you want me to type into first."
+        pc.type_text(text)
+        return "Typed."
+
+    @tool("Read what's on the clipboard, or copy some text to it.",
+          action=(["read", "copy"], "Read it, or copy text to it"),
+          text=("string", "The text to copy; only for 'copy'", False))
+    def clipboard(self, action, text=""):
+        if action == "copy":
+            if not text:
+                return "Error: nothing to copy."
+            pc.clipboard_write(text)
+            return "Copied to the clipboard."
+        content = pc.clipboard_read().strip()
+        if not content:
+            return "The clipboard is empty, or holds something that isn't text."
+        return "The clipboard says: " + (content[:1500] + "..." if len(content) > 1500 else content)
+
+    # ---- files
+
+    @tool("Open a folder (desktop, documents, downloads, pictures, music, videos, screenshots, recycle bin, "
+          "or a full path), or find a file by name and open it.",
+          action=(["open_folder", "find", "find_and_open"], "Open a folder, list matching files, or open the best match"),
+          name=("string", "The folder, or words from the file's name"))
+    def files(self, action, name):
+        if action == "open_folder":
+            key = name.strip().lower().removesuffix(" folder").replace("my ", "")
+            if key in ("recycle bin", "trash", "bin"):
+                os.startfile("shell:RecycleBinFolder")
+                return "Opening the Recycle Bin."
+            if key in (self.cfg["name"].lower(), "jarvis"):
+                os.startfile(ROOT)
+                return f"Opening my folder."
+            folder = pc.known_folders().get(key) or Path(name.strip().strip('"'))
+            if not folder.is_dir():
+                return f"Error: I don't know a folder called {name}."
+            os.startfile(folder)
+            return f"Opening {folder.name or folder}."
+        hits = pc.find_files(name)
+        if not hits:
+            return f"Error: no files matching {name} in your usual folders."
+        if action == "find_and_open":
+            os.startfile(hits[0])
+            return f"Opening {Path(hits[0]).name}."
+        return "Found: " + "; ".join(f"{Path(h).name} in {Path(h).parent.name}" for h in hits)
+
     # ---- time and notes
 
     @tool("Set a timer or reminder. Jarvis speaks up when it ends.", final=True,
@@ -298,7 +442,7 @@ class Toolbox:
         if secs <= 0:
             return "Error: the timer must be longer than 0 seconds."
         message = f"Time's up: {label}." if label else "Time's up."
-        timer = threading.Timer(secs, self.announce, args=[message])
+        timer = threading.Timer(secs, self.host.announce, args=[message])
         timer.daemon = True
         timer.start()
         return f"Timer set for {_human_duration(secs)}."
@@ -319,16 +463,181 @@ class Toolbox:
 
     # ---- system
 
-    @tool("Get the PC's battery level and whether it is charging.")
-    def battery(self):
-        status = _PowerStatus()
-        ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status))
-        if status.BatteryLifePercent == 255:
-            return "This PC has no battery, or it can't be read."
-        state = "charging" if status.ACLineStatus == 1 else "on battery"
-        return f"Battery at {status.BatteryLifePercent} percent, {state}."
+    @tool("Report on the PC: an overview (CPU, memory, disk, battery, uptime, network), which apps use the most "
+          "CPU or memory, storage, or the battery.",
+          what=(["overview", "top_cpu", "top_memory", "storage", "battery"], "What to report (default overview)", False))
+    def system_status(self, what="overview"):
+        if what == "battery":
+            b = pc.battery()
+            if not b:
+                return "This PC has no battery, or it can't be read."
+            return f"Battery at {b[0]} percent, {'charging' if b[1] else 'on battery'}."
+        if what in ("top_cpu", "top_memory"):
+            procs = pc.top_processes("memory" if what == "top_memory" else "cpu")
+            if what == "top_memory":
+                return "Most memory: " + ", ".join(f"{pc.friendly_process(p['name'])} {pc.human_bytes(p['memory'])}"
+                                                   for p in procs)
+            return "Most CPU right now: " + ", ".join(f"{pc.friendly_process(p['name'])} {p['cpu']:.0f}%" for p in procs)
+        disks = pc.drives()
+        disk_text = ", ".join(f"{d} drive {pc.human_bytes(free)} free of {pc.human_bytes(total)}"
+                              for d, free, total in disks)
+        if what == "storage":
+            return disk_text or "I couldn't read the drives."
+        used, total = pc.memory()
+        b, ping = pc.battery(), pc.online()
+        parts = [f"CPU at {pc.cpu_percent():.0f} percent",
+                 f"memory {used / total * 100:.0f} percent used ({pc.human_bytes(used)} of {pc.human_bytes(total)})",
+                 disk_text]
+        if b:
+            parts.append(f"battery {b[0]} percent{' and charging' if b[1] else ''}")
+        parts.append(f"up for {pc.human_duration(pc.uptime_seconds())}")
+        parts.append(f"online, {ping} milliseconds to the internet" if ping is not None else "offline")
+        return "System status: " + "; ".join(p for p in parts if p) + "."
 
-    @tool("Lock the computer.", final=True)
-    def lock_computer(self):
-        ctypes.windll.user32.LockWorkStation()
-        return "Locking the PC."
+    @tool("Run system diagnostics. light = SFC scan; deep = DISM repair then SFC; sfc or dism on their own; "
+          "disk = CHKDSK scan; network = connection check; memory = Windows Memory Diagnostic (needs a restart). "
+          "Scans run in their own admin window and Jarvis reports the result when they finish.", final=True,
+          kind=(["light", "deep", "sfc", "dism", "disk", "network", "memory"], "Which diagnostics"))
+    def diagnostics_scan(self, kind):
+        if kind == "network":
+            from .diagnostics import network_check
+            return network_check()
+        if kind == "memory":
+            if not self._ask("Windows Memory Diagnostic checks your RAM during a restart. Open it?", always=True):
+                return "Cancelled."
+            os.startfile("mdsched.exe")
+            return "Opening Windows Memory Diagnostic. Choose when to restart, and it tests your memory before Windows starts."
+        return self.diagnostics.start(kind)
+
+    @tool("Shut down, restart, sleep, hibernate, sign out or lock the PC, or cancel a planned shutdown. "
+          "Asks the user first (except lock and cancel).", final=True,
+          action=(["shutdown", "restart", "sleep", "hibernate", "sign_out", "lock", "cancel"], "What to do"))
+    def power(self, action):
+        if action == "lock":
+            ctypes.windll.user32.LockWorkStation()
+            return "Locking the PC."
+        if action == "cancel":
+            done = subprocess.run(["shutdown", "/a"], capture_output=True, creationflags=CREATE_NO_WINDOW)
+            return "Shutdown cancelled." if done.returncode == 0 else "There was no shutdown planned."
+        questions = {"shutdown": "Shut down the PC? Save your work first.", "restart": "Restart the PC? Save your work first.",
+                     "sleep": "Put the PC to sleep?", "hibernate": "Hibernate the PC?",
+                     "sign_out": "Sign out of Windows? Open apps will close."}
+        if action not in questions:
+            return f"Error: unknown action {action}."
+        if not self._ask(questions[action], always=True):
+            return "Cancelled."
+        if action in ("shutdown", "restart"):
+            flag = "/s" if action == "shutdown" else "/r"
+            subprocess.run(["shutdown", flag, "/t", "30", "/c", f"{self.cfg['name']}: {action} in 30 seconds."],
+                           creationflags=CREATE_NO_WINDOW)
+            return f"{'Shutting down' if action == 'shutdown' else 'Restarting'} in 30 seconds. Say cancel shutdown to stop it."
+        if action == "sleep":
+            threading.Timer(2, lambda: ctypes.windll.powrprof.SetSuspendState(0, 0, 0)).start()
+            return "Going to sleep. Goodnight."
+        if action == "hibernate":
+            threading.Timer(2, lambda: subprocess.run(["shutdown", "/h"], creationflags=CREATE_NO_WINDOW)).start()
+            return "Hibernating."
+        threading.Timer(2, lambda: subprocess.run(["shutdown", "/l"], creationflags=CREATE_NO_WINDOW)).start()
+        return "Signing out."
+
+    @tool("Housekeeping: delete old temporary files, empty the Recycle Bin, update all apps with winget, "
+          "open Windows Update, make a battery health report, or open Disk Cleanup.", final=True,
+          task=(["clean_temp", "empty_recycle_bin", "update_apps", "windows_update", "battery_report", "disk_cleanup"],
+                "Which job"))
+    def maintenance(self, task):
+        if task == "clean_temp":
+            if not self._ask("Delete temporary files older than a day? Files in use are skipped.", always=True):
+                return "Cancelled."
+            return f"Cleaned up {pc.human_bytes(pc.clean_temp())} of temporary files."
+        if task == "empty_recycle_bin":
+            count, size = pc.recycle_bin()
+            if not count:
+                return "The Recycle Bin is already empty."
+            if not self._ask(f"Permanently delete {count} item{'s' if count != 1 else ''} "
+                             f"({pc.human_bytes(size)}) in the Recycle Bin? This can't be undone.", always=True):
+                return "Cancelled: the Recycle Bin is untouched."
+            pc.empty_recycle_bin()
+            return f"Recycle Bin emptied: {pc.human_bytes(size)} freed."
+        if task == "update_apps":
+            if not self._ask("Update all your apps with winget? It opens a window and may ask for admin rights."):
+                return "Cancelled."
+            subprocess.Popen(["powershell", "-NoExit", "-Command",
+                              "$host.UI.RawUI.WindowTitle = 'J.A.R.V.I.S. // App updates'; winget upgrade --all"],
+                             creationflags=subprocess.CREATE_NEW_CONSOLE)
+            return "Updating your apps in a new window."
+        if task == "windows_update":
+            os.startfile("ms-settings:windowsupdate")
+            return "Opening Windows Update."
+        if task == "battery_report":
+            out = ROOT / "profile" / "battery-report.html"
+            out.parent.mkdir(exist_ok=True)
+            subprocess.run(["powercfg", "/batteryreport", "/output", str(out)], capture_output=True,
+                           creationflags=CREATE_NO_WINDOW, timeout=60)
+            if not out.exists():
+                return "Error: Windows couldn't make a battery report (desktop PCs have none)."
+            os.startfile(out)
+            return "Battery report ready: it's open in your browser."
+        if task == "disk_cleanup":
+            subprocess.Popen(["cleanmgr.exe"])
+            return "Opening Disk Cleanup."
+        return f"Error: unknown task {task}."
+
+    @tool("Run a PowerShell command on this PC when no other tool fits, and get its output. "
+          "Asks the user first, showing the command.",
+          command=("string", "The PowerShell command"),
+          purpose=("string", "In a few words, what it does, e.g. 'list installed printers'"))
+    def run_command(self, command, purpose):
+        command = command.strip()
+        risky = not looks_read_only(command)
+        if risky or self.cfg.get("confirm_commands", True):
+            if not self.host.confirm(f"Run this command to {purpose.rstrip('.')}?", command):
+                return "The user said no, so the command did not run."
+        code, out, err = pc.powershell(command, timeout=90)
+        text = (out or err or "(no output)").strip()
+        if len(text) > 2000:
+            text = text[:2000] + "\n...(cut short)"
+        return f"Exit code {code}. Output:\n{text}"
+
+    # ---- jarvis itself
+
+    @tool("Control yourself: close yourself (quit), restart yourself, or stop listening (mute your microphone).",
+          final=True, action=(["quit", "restart", "mute_microphone"], "What to do"))
+    def control_yourself(self, action):
+        return self.host.control(action)
+
+    @tool("Run one of the user's protocols (a saved routine of actions). Available: {protocols}.", final=True,
+          name=("string", "The protocol's name"))
+    def run_protocol(self, name):
+        protocols = self.cfg.get("protocols", {})
+        key = re.sub(r"\s*protocol$", "", name.strip().lower())
+        match = key if key in protocols else _best_match(key, list(protocols))
+        if not match:
+            return f"Error: there's no {name} protocol. You have: {', '.join(protocols) or 'none'}."
+        said, errors = [], []
+        for step in protocols[match]:
+            step = dict(step)
+            if "say" in step:
+                said.append(step["say"])
+                continue
+            tool_name = step.pop("tool", "")
+            if tool_name == "run_protocol":
+                continue  # no protocols inside protocols
+            result = self.run(tool_name, step)
+            if result.startswith("Error") or result.startswith("Cancelled"):
+                errors.append(result.removeprefix("Error: "))
+        reply = " ".join(said) or f"{match.title()} protocol complete."
+        return reply + (" Some steps failed: " + " ".join(errors) if errors else "")
+
+    # ---- holograms
+
+    @tool("Make a 3D hologram of something the user describes (an object, vehicle, building, gadget...). "
+          "It appears in a hologram window they can rotate and zoom.", final=True,
+          what=("string", "What to build, with any details the user gave"))
+    def make_hologram(self, what):
+        return self.host.hologram("make", what)
+
+    @tool("Change the hologram that's showing: edit the model (e.g. 'make the wings longer', 'add a spoiler') "
+          "or the view (explode, assemble, spin, stop spinning, change colour, close).", final=True,
+          change=("string", "What to change"))
+    def change_hologram(self, change):
+        return self.host.hologram("change", change)

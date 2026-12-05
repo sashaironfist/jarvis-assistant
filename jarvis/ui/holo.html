@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hologram</title>
+<style>
+  :root { --c: #3fd8ff; --dim: rgba(63,216,255,.6); --line: rgba(63,216,255,.22); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; color: #cfefff; user-select: none;
+    font: 13px/1.4 "Segoe UI", system-ui, sans-serif;
+    background: radial-gradient(ellipse at 50% 64%, #0a2333 0%, #040b14 52%, #010307 100%); }
+  canvas { display: block; position: fixed; inset: 0; outline: none; }
+  .hud { position: fixed; pointer-events: none; text-transform: uppercase; letter-spacing: .16em; }
+  .tl { top: 18px; left: 24px; }
+  .k { font-size: 11px; color: var(--dim); }
+  #title { font-size: 22px; letter-spacing: .12em; color: #ecfbff; margin-top: 6px; text-shadow: 0 0 18px var(--c);
+    max-width: 62vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #sub { font-size: 11px; color: var(--dim); margin-top: 4px; }
+  .tr { top: 18px; right: 24px; text-align: right; font-size: 11px; color: var(--dim); }
+  #state { font-size: 13px; color: var(--c); }
+  #state.busy { animation: blink 1s steps(2) infinite; }
+  #state.bad { color: #ff5d6c; }
+  #focus { display: none; margin-top: 14px; }
+  #focus.on { display: block; }
+  #focusName { display: block; font-size: 15px; color: #ecfbff; letter-spacing: .12em; text-shadow: 0 0 14px var(--c);
+    max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; }
+  #focus small { display: block; font-size: 10px; letter-spacing: .08em; text-transform: none; margin-top: 3px; }
+  @keyframes blink { 50% { opacity: .3; } }
+  .corner { position: fixed; width: 30px; height: 30px; border: 2px solid var(--line); pointer-events: none; }
+  .c1 { top: 9px; left: 9px; border-right: 0; border-bottom: 0; }
+  .c2 { top: 9px; right: 9px; border-left: 0; border-bottom: 0; }
+  .c3 { bottom: 9px; left: 9px; border-right: 0; border-top: 0; }
+  .c4 { bottom: 9px; right: 9px; border-left: 0; border-top: 0; }
+  .hint { bottom: 70px; left: 50%; transform: translateX(-50%); font-size: 10px; color: rgba(160,210,230,.42);
+    letter-spacing: .1em; white-space: nowrap; }
+  .bar { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 5px;
+    background: rgba(4,14,22,.74); border: 1px solid var(--line); border-radius: 12px; backdrop-filter: blur(6px); }
+  .bar button { background: transparent; color: #cfefff; border: 1px solid transparent; border-radius: 8px; padding: 7px 10px;
+    font: inherit; font-size: 12px; letter-spacing: .05em; cursor: pointer; white-space: nowrap; }
+  .bar button:hover { border-color: var(--line); background: rgba(63,216,255,.08); }
+  .bar button.on { color: var(--c); border-color: var(--dim); }
+  .bar button:disabled { opacity: .35; cursor: default; }
+  .wrap { position: relative; }
+  .menu { position: absolute; bottom: 42px; left: 0; display: none; flex-direction: column; min-width: 150px; padding: 5px;
+    background: rgba(4,14,22,.95); border: 1px solid var(--line); border-radius: 10px; }
+  .menu.open { display: flex; }
+  .menu button { text-align: left; }
+  #label { position: fixed; padding: 4px 8px; border: 1px solid var(--dim); background: rgba(2,10,16,.88); color: #ecfbff;
+    font-size: 11px; letter-spacing: .12em; text-transform: uppercase; pointer-events: none; display: none; }
+  #empty { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; text-align: center;
+    color: var(--dim); letter-spacing: .14em; text-transform: uppercase; font-size: 11px; line-height: 2; }
+  #empty b { display: block; font-size: 15px; color: #dff7ff; font-weight: 500; margin-bottom: 6px; }
+  #drop { position: fixed; inset: 14px; border: 2px dashed var(--c); border-radius: 18px; display: none; place-items: center;
+    color: var(--c); font-size: 16px; letter-spacing: .24em; background: rgba(0,30,45,.35); pointer-events: none; }
+  #toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); padding: 7px 14px; border: 1px solid var(--line);
+    border-radius: 10px; background: rgba(4,14,22,.9); font-size: 12px; opacity: 0; transition: opacity .25s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<div class="corner c1"></div><div class="corner c2"></div><div class="corner c3"></div><div class="corner c4"></div>
+<div class="hud tl"><div class="k" id="brand">J.A.R.V.I.S. // Holographic projection</div>
+  <div id="title">Standby</div><div id="sub">No model loaded</div></div>
+<div class="hud tr"><div id="state">Standby</div><div id="clock"></div>
+  <div id="focus"><span id="focusName"></span><small>Click empty space or press Esc to go back</small></div></div>
+<div id="empty"><div><b>Holographic projector ready</b>Say “make a hologram of a sports car”<br>or drop a .glb, .stl or .obj file here</div></div>
+<div class="hud hint">Drag to rotate · flick to spin · right-drag to pan · scroll to zoom · exploded view: click a part to focus on it</div>
+<div class="bar">
+  <button id="bSpin" class="on" title="Turn the model slowly">⟲ Spin</button>
+  <button id="bExplode" title="Pull the parts apart">✸ Explode</button>
+  <button id="bWire" title="Show the mesh">◇ Wireframe</button>
+  <button id="bTheme" title="Change the colour">● Colour</button>
+  <button id="bReset" title="Back to the starting view">⌖ Reset</button>
+  <button id="bOpen" title="Open a .glb, .stl or .obj file">⇪ Open</button>
+  <div class="wrap"><button id="bSave" title="Save the model">⤓ Save</button>
+    <div class="menu" id="saveMenu">
+      <button data-fmt="glb">3D model (.glb)</button>
+      <button data-fmt="stl">For 3D printing (.stl)</button>
+    </div></div>
+</div>
+<div id="label"></div>
+<div id="drop">Release to project</div>
+<div id="toast"></div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { STLLoader } from "three/addons/loaders/STLLoader.js";
+import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
+import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
+import { STLExporter } from "three/addons/exporters/STLExporter.js";
+
+const $ = (id) => document.getElementById(id);
+const THEMES = { cyan: 0x3fd8ff, blue: 0x5a8dff, gold: 0xffb547, red: 0xff4d5e, green: 0x5cff9d, purple: 0xb48cff, white: 0xe6f6ff };
+const THEME_ORDER = Object.keys(THEMES);
+const S = { theme: "cyan", spin: true, explode: 0, explodeTarget: 0, wire: false, busy: false, fromFile: false, title: "",
+            focus: null };
+
+// ---------------------------------------------------------------- renderer, camera, controls
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x000000, 0);
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 200);
+const HOME = { pos: new THREE.Vector3(3.6, 2.4, 4.4), target: new THREE.Vector3(0, 0.95, 0) };
+camera.position.copy(HOME.pos);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(HOME.target);
+const AUTO_SPEED = 1.1, AUTO_RAD = (2 * Math.PI / 60) * AUTO_SPEED;   // the idle spin, and that in radians/second
+// Momentum (a Settings slider): 1 = the full coast, 0.5 = half as far and half as long, 0 = stops when you let go.
+let MOMENTUM = 0.7;
+Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, autoRotate: true, autoRotateSpeed: AUTO_SPEED,
+  minDistance: 0.8, maxDistance: 22, maxPolarAngle: Math.PI * 0.92 });
+controls.update();
+
+// ---------------------------------------------------------------- where the camera looks, and momentum
+const UP = new THREE.Vector3(0, 1, 0);
+const VIEW_OFFSET = HOME.pos.clone().sub(HOME.target);   // the starting angle and distance
+// follow: keep the camera centred on the model (or the focused part); off once you pan the view yourself
+const view = { follow: true, dist: null, backDist: VIEW_OFFSET.length(), home: HOME.target.clone() };
+const fling = { vel: 0, track: [], pointers: new Set(), rotating: false, down: null };
+let idle = null;
+controls.addEventListener("start", () => { controls.autoRotate = false; clearTimeout(idle); });
+controls.addEventListener("end", () => {
+  clearTimeout(idle);
+  if (!fling.vel) idle = setTimeout(() => controls.autoRotate = S.spin, 9000);  // a flung model hands over by itself
+});
+const el = renderer.domElement;
+el.addEventListener("wheel", () => { view.dist = null; }, { passive: true });
+el.addEventListener("pointerdown", (e) => {
+  fling.pointers.add(e.pointerId);
+  const pan = e.pointerType === "mouse" && (e.button === 2 || (e.button === 0 && (e.ctrlKey || e.metaKey || e.shiftKey)));
+  if (pan || fling.pointers.size > 1) view.follow = false;
+  fling.rotating = !pan && e.button === 0 && fling.pointers.size === 1;
+  fling.vel = 0;  // grabbing it stops the spin, like a turntable
+  fling.track = [{ t: performance.now(), x: e.clientX }];
+  fling.down = fling.rotating ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+});
+el.addEventListener("pointermove", (e) => {
+  if (!fling.rotating) return;
+  const now = performance.now();
+  fling.track.push({ t: now, x: e.clientX });
+  while (fling.track.length > 2 && now - fling.track[0].t > 120) fling.track.shift();
+});
+function pointerUp(e) {
+  if (!fling.pointers.delete(e.pointerId)) return;
+  const now = performance.now(), down = fling.down, rotating = fling.rotating && !fling.pointers.size;
+  fling.down = null; fling.rotating = false;
+  if (down && e.type === "pointerup" && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && now - down.t < 450)
+    return clicked(e.clientX, e.clientY);
+  if (!rotating) return;
+  const track = fling.track.filter((s) => now - s.t <= 120), last = track[track.length - 1];
+  if (track.length < 2 || now - last.t > 60) return;  // it had stopped moving before you let go
+  const vx = (last.x - track[0].x) / Math.max(16, last.t - track[0].t) * 1000;  // pixels per second
+  // the same turn per pixel as OrbitControls uses while dragging
+  const vel = THREE.MathUtils.clamp(-2 * Math.PI * vx / el.clientHeight * controls.rotateSpeed, -12, 12);
+  if (Math.abs(vel) < 0.5 || MOMENTUM < 0.01) return;
+  fling.vel = vel;
+  if (controls._sphericalDelta) controls._sphericalDelta.theta = 0;  // the momentum takes over from the controls' easing
+}
+el.addEventListener("pointerup", pointerUp);
+el.addEventListener("pointercancel", pointerUp);
+
+function coast(dt) {
+  if (fling.vel) {
+    const off = camera.position.clone().sub(controls.target).applyAxisAngle(UP, fling.vel * dt);
+    camera.position.copy(controls.target).add(off);
+    // friction: dividing it by MOMENTUM scales the whole coast (distance and time) by MOMENTUM
+    const m = Math.max(MOMENTUM, 0.01);
+    const dir = Math.sign(fling.vel), speed = Math.abs(fling.vel) * Math.exp(-0.55 / m * dt) - 0.1 / m * dt;
+    if (S.spin && speed <= AUTO_RAD) {  // slowed down to the idle spin: keep turning the same way
+      fling.vel = 0; clearTimeout(idle);
+      controls.autoRotateSpeed = -dir * AUTO_SPEED; controls.autoRotate = true;
+    } else fling.vel = speed < 0.01 ? 0 : dir * speed;
+  }
+  if (view.follow) {  // glide to the model's centre, or to the focused part
+    const goal = S.focus ? partCentre(S.focus) : view.home.clone();
+    const step = goal.sub(controls.target).multiplyScalar(1 - Math.exp(-7 * dt));
+    controls.target.add(step); camera.position.add(step);
+  }
+  if (view.dist) {  // zoom in on a focused part, or back out
+    const off = camera.position.clone().sub(controls.target), d = off.length();
+    const nd = d + (view.dist - d) * (1 - Math.exp(-6 * dt));
+    camera.position.copy(controls.target).addScaledVector(off.divideScalar(d), nd);
+    if (Math.abs(nd - view.dist) < 0.005) view.dist = null;
+  }
+}
+
+const clock = new THREE.Clock();
+const shared = { uTime: { value: 0 }, uTheme: { value: new THREE.Color(THEMES.cyan) } };
+
+// ---------------------------------------------------------------- hologram look
+const HOLO_VERT = `
+  varying vec3 vN; varying vec3 vV; varying vec3 vW;
+  void main() {
+    vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
+    vec4 mv = viewMatrix * w; vV = normalize(-mv.xyz); vN = normalize(normalMatrix * normal);
+    gl_Position = projectionMatrix * mv;
+  }`;
+const HOLO_FRAG = `
+  uniform float uTime; uniform vec3 uColor; uniform float uOpacity; uniform float uGlow;
+  varying vec3 vN; varying vec3 vV; varying vec3 vW;
+  void main() {
+    float fres = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2);
+    float lines = smoothstep(0.6, 1.0, sin(vW.y * 95.0 - uTime * 3.0) * 0.5 + 0.5) * 0.12;
+    float band = smoothstep(0.05, 0.0, abs(fract(vW.y * 0.32 - uTime * 0.17) - 0.5)) * 0.4;
+    float flicker = 0.94 + 0.06 * sin(uTime * 41.0 + vW.y * 3.0) * sin(uTime * 7.3);
+    float a = (0.08 + fres * 0.85 + lines + band + uGlow * 0.3) * flicker * uOpacity;
+    gl_FragColor = vec4(uColor * (0.55 + fres * 1.5 + band * 1.6 + uGlow), a);
+  }`;
+
+function roleColor(role) {
+  const base = new THREE.Color(THEMES[S.theme]);
+  const white = new THREE.Color(0xffffff);
+  if (role === "secondary") return base.clone().multiplyScalar(0.62);
+  if (role === "accent") return new THREE.Color(S.theme === "gold" ? THEMES.cyan : THEMES.gold);
+  if (role === "glass") return base.clone().lerp(white, 0.45);
+  if (role === "glow") return base.clone().lerp(white, 0.7);
+  return base;
+}
+function holoMaterial(role) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: shared.uTime, uColor: { value: roleColor(role) }, uOpacity: { value: role === "glass" ? 0.5 : 1 },
+      uGlow: { value: role === "glow" ? 0.5 : 0 } },
+    vertexShader: HOLO_VERT, fragmentShader: HOLO_FRAG, wireframe: S.wire,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+  });
+}
+function lineMaterial(role) {
+  return new THREE.LineBasicMaterial({ color: roleColor(role).lerp(new THREE.Color(0xffffff), 0.15), transparent: true,
+    opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+}
+
+// ---------------------------------------------------------------- shapes (all 1 unit across, centred)
+const GEO = {}, EDGES = new Map();
+function wedge() {
+  const s = new THREE.Shape();
+  s.moveTo(-0.5, -0.5); s.lineTo(0.5, -0.5); s.lineTo(-0.5, 0.5); s.lineTo(-0.5, -0.5);
+  const g = new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false });
+  g.translate(0, 0, -0.5);
+  g.rotateY(-Math.PI / 2);  // tall side ends up at the back (-z), the slope faces the front
+  return g;
+}
+function geometry(shape, d) {
+  if (shape === "torus") {  // tube thickness depends on the part, so it isn't cached
+    const t = Math.min(0.9, Math.max(0.03, d[1] / d[0])) / 2;
+    const g = new THREE.TorusGeometry(0.5 - t, t, 16, 56);
+    g.rotateX(Math.PI / 2);
+    return g;
+  }
+  if (GEO[shape]) return GEO[shape];
+  let g;
+  switch (shape) {
+    case "sphere": g = new THREE.SphereGeometry(0.5, 32, 20); break;
+    case "cylinder": g = new THREE.CylinderGeometry(0.5, 0.5, 1, 36); break;
+    case "cone": g = new THREE.ConeGeometry(0.5, 1, 36); break;
+    case "capsule": g = new THREE.CapsuleGeometry(0.25, 0.5, 8, 24); g.scale(2, 1, 2); break;
+    case "dome": g = new THREE.SphereGeometry(0.5, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2); g.translate(0, -0.25, 0); g.scale(1, 2, 1); break;
+    case "wedge": g = wedge(); break;
+    default: g = new THREE.BoxGeometry(1, 1, 1);
+  }
+  return (GEO[shape] = g);
+}
+function edgesOf(g) {
+  if (!EDGES.has(g)) EDGES.set(g, new THREE.EdgesGeometry(g, 24));
+  return EDGES.get(g);
+}
+
+// ---------------------------------------------------------------- projector base
+function projector() {
+  const grp = new THREE.Group();
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(1.75, 96), new THREE.ShaderMaterial({
+    uniforms: { uTime: shared.uTime, uColor: shared.uTheme, uFade: { value: 1 } }, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform float uTime; uniform vec3 uColor; uniform float uFade; varying vec2 vUv;
+      void main(){
+        vec2 c = vUv - 0.5; float r = length(c) * 2.0; if (r > 1.0) discard;
+        float ang = atan(c.y, c.x);
+        float rings = smoothstep(0.93, 1.0, sin(r * 46.0) * 0.5 + 0.5) * 0.22;
+        float edge = smoothstep(0.012, 0.0, abs(r - 0.965)) + smoothstep(0.008, 0.0, abs(r - 0.74)) * 0.7
+                   + smoothstep(0.006, 0.0, abs(r - 0.5)) * 0.4;
+        float ticks = step(0.86, r) * step(r, 0.93) * step(0.55, fract(ang * 36.0 / 6.2832 + uTime * 0.04)) * 0.5;
+        float sweep = smoothstep(0.35, 0.0, abs(mod(ang - uTime * 0.9, 6.2832) - 3.1416) - 2.8) * (1.0 - r) * 0.5;
+        float a = (rings + edge + ticks + sweep + (1.0 - r) * 0.18) * (0.78 + 0.22 * sin(uTime * 1.7));
+        gl_FragColor = vec4(uColor * (0.6 + edge), a * uFade);
+      }`,
+  }));
+  disc.rotation.x = -Math.PI / 2;
+  grp.add(disc);
+  return { grp, disc };
+}
+const proj = projector();
+scene.add(proj.grp);
+
+// ---------------------------------------------------------------- the model
+const model = new THREE.Group();   // scaled and centred to stand on the base
+scene.add(model);
+let parts = [];                    // groups, one per part
+// pivotA / pivotE: the point the camera turns around, assembled and exploded
+const fit = { scale: 1, pos: new THREE.Vector3(), targetScale: 1, targetPos: new THREE.Vector3(), pivotA: null, pivotE: null };
+
+function clearModel() {
+  unfocus();
+  for (const g of parts) model.remove(g);
+  parts = [];
+  model.clear();
+  S.explode = S.explodeTarget = 0;
+  $("bExplode").classList.remove("on");
+  fit.scale = fit.targetScale = 1; fit.pos.set(0, 0, 0); fit.targetPos.set(0, 0, 0); fit.pivotA = fit.pivotE = null;
+  view.home.copy(HOME.target); view.follow = true;
+}
+
+function addPart(p) {
+  const g = geometry(p.s, p.d);
+  const mesh = new THREE.Mesh(g, holoMaterial(p.c));
+  const edges = new THREE.LineSegments(edgesOf(g), lineMaterial(p.c));
+  const grp = new THREE.Group();
+  grp.add(mesh, edges);
+  grp.position.set(...p.p);
+  grp.rotation.set(...p.r.map(THREE.MathUtils.degToRad));
+  const size = p.s === "torus" ? [p.d[0], p.d[0], p.d[2]] : p.d;
+  grp.userData = { part: p, size: new THREE.Vector3(...size), home: grp.position.clone(), born: clock.elapsedTime,
+                   mesh, edges, push: new THREE.Vector3(), fade: 1 };
+  grp.scale.setScalar(0.001);
+  mesh.userData.owner = grp;
+  model.add(grp);
+  parts.push(grp);
+  $("empty").style.display = "none";
+  sub(`${parts.length} components`);
+  refit();
+}
+
+// The box the parts fill at full size (pulled apart by `amount`), in the model's own coordinates.
+function measure(amount) {
+  const box = new THREE.Box3(), tmp = new THREE.Box3();
+  model.updateMatrixWorld(true);
+  for (const g of parts) {
+    const saved = g.scale.clone(), savedPos = g.position.clone();
+    g.scale.copy(g.userData.size); g.position.copy(g.userData.home).addScaledVector(g.userData.push, amount);
+    g.updateMatrixWorld(true);
+    box.union(tmp.setFromObject(g.userData.mesh));
+    g.scale.copy(saved); g.position.copy(savedPos); g.updateMatrixWorld(true);
+  }
+  return box.applyMatrix4(model.matrixWorld.clone().invert());  // remove the model's own transform
+}
+// Where the model sits (its parts at full size, centred on the base, hologram size), how exploding moves
+// each part (the same distance straight out from the centre), and where the camera turns: the middle of
+// the model, or the middle of its parts while they're pulled apart.
+function refit() {
+  if (!parts.length) return;
+  const box = measure(0), size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
+  const s = Math.min(2.2 / Math.max(size.y, 0.01), 2.6 / Math.max(size.x, size.z, 0.01), 4);
+  fit.targetScale = s;
+  fit.targetPos.set(-centre.x * s, -box.min.y * s + 0.04, -centre.z * s);
+  const spread = size.length() * 0.6;
+  for (const g of parts) {
+    const d = g.userData.home.clone().sub(centre);
+    g.userData.push.copy(d.lengthSq() > 1e-6 ? d.normalize() : UP).multiplyScalar(spread);
+  }
+  fit.pivotA = centre.clone().multiplyScalar(s).add(fit.targetPos);
+  fit.pivotE = measure(1).getCenter(new THREE.Vector3()).multiplyScalar(s).add(fit.targetPos);
+}
+function partCentre(g) { return new THREE.Box3().setFromObject(g.userData.mesh).getCenter(new THREE.Vector3()); }
+
+// ---------------------------------------------------------------- loading real 3D files
+async function loadFile(name, buffer) {
+  const ext = name.split(".").pop().toLowerCase();
+  let obj;
+  if (ext === "stl") {
+    const g = new STLLoader().parse(buffer);
+    g.computeVertexNormals();
+    obj = new THREE.Mesh(g);
+  } else if (ext === "obj") {
+    obj = new OBJLoader().parse(new TextDecoder().decode(buffer));
+  } else if (ext === "glb" || ext === "gltf") {
+    obj = (await new GLTFLoader().parseAsync(buffer, "")).scene;
+  } else {
+    throw new Error("I can open .glb, .gltf, .stl and .obj files");
+  }
+  clearModel();
+  S.fromFile = true;
+  setTitle(name.replace(/\.[^.]+$/, ""));
+  obj.updateMatrixWorld(true);
+  let count = 0, tris = 0;
+  obj.traverse((o) => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+  obj.traverse((o) => {
+    if (!o.isMesh) return;
+    count++;
+    o.material = holoMaterial("primary");
+    if (tris < 300000) o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 30), lineMaterial("primary")));
+    o.userData.owner = { userData: { part: { n: o.name || `component ${count}` }, mesh: o } };
+  });
+  const box = new THREE.Box3().setFromObject(obj), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const s = Math.min(2.2 / Math.max(size.y, 1e-6), 2.6 / Math.max(size.x, size.z, 1e-6));
+  const holder = new THREE.Group();
+  obj.position.sub(new THREE.Vector3(c.x, box.min.y, c.z));
+  holder.add(obj);
+  holder.scale.setScalar(s);
+  holder.position.y = 0.04;
+  view.home.set(0, 0.04 + size.y * s / 2, 0); view.follow = true;
+  holder.userData = { file: true, born: clock.elapsedTime };
+  model.add(holder);
+  $("empty").style.display = "none";
+  state("Stable");
+  sub(`${count} meshes · ${Math.round(tris).toLocaleString()} triangles · from file`);
+  $("bExplode").disabled = true;
+}
+
+// ---------------------------------------------------------------- saving
+function exportable() {
+  const out = new THREE.Group();
+  const solid = (role) => new THREE.MeshStandardMaterial({ color: roleColor(role), metalness: 0.2, roughness: 0.5 });
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    const m = new THREE.Mesh(o.geometry, solid(o.userData.owner?.userData?.part?.c || "primary"));
+    o.updateWorldMatrix(true, false);
+    const owner = o.userData.owner;
+    if (owner && owner.isObject3D && owner.userData.home) {  // a designed part: use its finished pose
+      const g = owner, saved = [g.position.clone(), g.scale.clone()];
+      g.position.copy(g.userData.home); g.scale.copy(g.userData.size);
+      g.updateMatrixWorld(true);
+      m.applyMatrix4(new THREE.Matrix4().copy(model.matrixWorld).invert().multiply(o.matrixWorld));
+      g.position.copy(saved[0]); g.scale.copy(saved[1]); g.updateMatrixWorld(true);
+    } else {
+      m.applyMatrix4(new THREE.Matrix4().copy(model.matrixWorld).invert().multiply(o.matrixWorld));
+    }
+    m.name = owner?.userData?.part?.n || o.name || "part";
+    out.add(m);
+  });
+  return out;
+}
+function toBase64(buf) {
+  const bytes = new Uint8Array(buf); let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function fromBase64(b64) {
+  const s = atob(b64), bytes = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+  return bytes.buffer;
+}
+async function save(fmt) {
+  $("saveMenu").classList.remove("open");
+  if (!model.children.length) return toast("Nothing to save yet.");
+  const obj = exportable();
+  let data;
+  if (fmt === "stl") data = new STLExporter().parse(obj, { binary: true }).buffer;
+  else data = await new GLTFExporter().parseAsync(obj, { binary: true });
+  const name = (S.title || "hologram").replace(/[^\w\- ]+/g, "").trim() || "hologram";
+  if (!window.pywebview) return toast("Saving works in the Jarvis window.");
+  const where = await window.pywebview.api.save_file(`${name}.${fmt}`, toBase64(data));
+  if (where && where.error) toast(where.error);
+  else if (where) toast(`Saved ${where}`);
+}
+
+// ---------------------------------------------------------------- HUD helpers
+function setTitle(t) { S.title = t; $("title").textContent = t; document.title = `Hologram: ${t}`; }
+function sub(t) { $("sub").textContent = t; }
+function state(t, kind = "") { const el = $("state"); el.textContent = t; el.className = kind; }
+let toastTimer;
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2600); }
+function setTheme(name) {
+  S.theme = name;
+  const c = new THREE.Color(THEMES[name]);
+  shared.uTheme.value.copy(c);
+  const css = "#" + c.getHexString();
+  document.documentElement.style.setProperty("--c", css);
+  document.documentElement.style.setProperty("--dim", css + "99");
+  document.documentElement.style.setProperty("--line", css + "38");
+  model.traverse((o) => {
+    if (o.isMesh && o.material.uniforms) o.material.uniforms.uColor.value.copy(roleColor(o.userData.owner?.userData?.part?.c || "primary"));
+    if (o.isLineSegments) o.material.color.copy(roleColor(o.parent?.userData?.part?.c || "primary").lerp(new THREE.Color(0xffffff), 0.15));
+  });
+}
+function setWire(on) {
+  S.wire = on; $("bWire").classList.toggle("on", on);
+  model.traverse((o) => { if (o.isMesh && o.material.uniforms) o.material.wireframe = on; });
+}
+function setSpin(on) { S.spin = on; controls.autoRotate = on; $("bSpin").classList.toggle("on", on); }
+function setExplode(on) {
+  if (S.fromFile) return toast("Exploded view works on holograms I design.");
+  if (!on) unfocus();
+  else if (S.explodeTarget < 0.5 && parts.length) toast("Exploded view: click a part to focus on it.");
+  S.explodeTarget = on ? 1 : 0; $("bExplode").classList.toggle("on", on);
+  view.follow = true;
+}
+function resetView() {
+  unfocus();
+  fling.vel = 0; view.follow = true; view.dist = null;
+  controls.target.copy(view.home);
+  camera.position.copy(controls.target).add(VIEW_OFFSET);
+  view.backDist = VIEW_OFFSET.length();
+  controls.update();
+}
+
+// ---------------------------------------------------------------- focusing on one part
+function focusPart(g) {
+  if (!S.focus) view.backDist = camera.position.distanceTo(controls.target);
+  S.focus = g; view.follow = true;
+  const r = new THREE.Box3().setFromObject(g.userData.mesh).getSize(new THREE.Vector3()).length() / 2;
+  view.dist = THREE.MathUtils.clamp(r * 3.6, controls.minDistance + 0.1, Math.max(view.backDist, 1));
+  $("focusName").textContent = g.userData.part.n;
+  $("focus").classList.add("on");
+}
+function unfocus() {
+  if (!S.focus) return;
+  S.focus = null; view.follow = true; view.dist = view.backDist;
+  $("focus").classList.remove("on");
+}
+function focusByName(name) {  // "focus on the left wing" (by voice); returns the part's name, or null
+  if (!name) { unfocus(); return ""; }
+  const words = String(name).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && w !== "the");
+  let best = null, bestScore = 0;
+  for (const g of parts) {
+    const n = g.userData.part.n.toLowerCase();
+    const score = words.filter((w) => n.includes(w)).length + (n === words.join(" ") ? 1 : 0);
+    if (score > bestScore) { best = g; bestScore = score; }
+  }
+  if (!best) return null;
+  focusPart(best);
+  return best.userData.part.n;
+}
+// Picking: the part under the pointer (while focused, the focused part wins over faded ones in front of it)
+function pick(x, y) {
+  pointer.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
+  ray.setFromCamera(pointer, camera);
+  const meshes = [];
+  model.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  const hits = ray.intersectObjects(meshes, false).map((h) => h.object);
+  return (S.focus && hits.find((o) => o.userData.owner === S.focus)) || hits[0] || null;
+}
+let hinted = false;
+function clicked(x, y) {
+  if (S.fromFile || !parts.length) return;
+  const owner = pick(x, y)?.userData.owner || null;
+  if (owner && S.explodeTarget > 0.5) focusPart(owner);
+  else if (!owner) unfocus();
+  else if (!hinted) { hinted = true; toast("Explode the model to focus on a single part."); }
+}
+addEventListener("keydown", (e) => { if (e.key === "Escape") unfocus(); });
+
+// ---------------------------------------------------------------- the API Python calls
+window.holo = {
+  begin(title) {
+    clearModel(); S.fromFile = false; $("bExplode").disabled = false;
+    setTitle(title || "Hologram"); state("Fabricating", "busy"); sub("Designing…"); S.busy = true;
+    $("empty").style.display = "none";
+  },
+  setTitle,
+  addPart,
+  finish(info) {
+    S.busy = false; refit(); state("Stable");
+    sub(info.seconds == null ? `${info.parts} components` : `${info.parts} components · designed in ${info.seconds} s`);
+    if (info.title) setTitle(info.title);
+  },
+  fail(text) { S.busy = false; state("Fault", "bad"); sub(text); if (!parts.length) $("empty").style.display = ""; },
+  view(action, value) {
+    if (action === "explode") setExplode(true);
+    else if (action === "assemble") setExplode(false);
+    else if (action === "spin") setSpin(value !== false);
+    else if (action === "theme") setTheme(THEMES[value] ? value : "cyan");
+    else if (action === "reset") resetView();
+    else if (action === "wireframe") setWire(!!value);
+    else if (action === "focus") return focusByName(value);
+    return true;
+  },
+  async loadBase64(name, b64) {
+    try { await loadFile(name, fromBase64(b64)); } catch (e) { toast(String(e.message || e)); }
+  },
+  setMomentum(value) { MOMENTUM = Math.max(0, Math.min(2, Number(value) || 0)); if (!MOMENTUM) fling.vel = 0; },
+  inspect() {  // read-only snapshot of the view, for troubleshooting and tests
+    return {
+      azimuth: controls.getAzimuthalAngle(), target: controls.target.toArray(), distance: camera.position.distanceTo(controls.target),
+      autoRotate: controls.autoRotate, fling: fling.vel, momentum: MOMENTUM, focus: S.focus ? S.focus.userData.part.n : null,
+      explode: S.explode, scale: model.scale.x, home: view.home.toArray(),
+      parts: parts.map((g) => {
+        const p = partCentre(g).project(camera);
+        return { n: g.userData.part.n, x: (p.x + 1) / 2 * innerWidth, y: (1 - p.y) / 2 * innerHeight };
+      }),
+    };
+  },
+};
+
+// ---------------------------------------------------------------- toolbar, pointer, drag and drop
+$("bSpin").onclick = () => setSpin(!S.spin);
+$("bExplode").onclick = () => setExplode(S.explodeTarget < 0.5);
+$("bWire").onclick = () => setWire(!S.wire);
+$("bTheme").onclick = () => setTheme(THEME_ORDER[(THEME_ORDER.indexOf(S.theme) + 1) % THEME_ORDER.length]);
+$("bReset").onclick = resetView;
+$("bSave").onclick = (e) => { e.stopPropagation(); $("saveMenu").classList.toggle("open"); };
+document.querySelectorAll("#saveMenu button").forEach((b) => b.onclick = () => save(b.dataset.fmt));
+document.addEventListener("click", () => $("saveMenu").classList.remove("open"));
+$("bOpen").onclick = async () => {
+  if (!window.pywebview) return toast("Drop a file here instead.");
+  const f = await window.pywebview.api.open_file();
+  if (f && f.error) toast(f.error);
+  else if (f) window.holo.loadBase64(f.name, f.data);
+};
+
+const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();
+let hovered = null, pointerAt = null;
+renderer.domElement.addEventListener("pointermove", (e) => { pointerAt = e; });
+renderer.domElement.addEventListener("pointerleave", () => { pointerAt = null; });
+function updateHover() {
+  const hit = pointerAt ? pick(pointerAt.clientX, pointerAt.clientY) : null;
+  if (hovered && hovered !== hit && hovered.material.uniforms) hovered.material.uniforms.uGlow.value = hovered.userData.glow0 || 0;
+  const label = $("label");
+  if (hit) {
+    if (hit !== hovered && hit.material.uniforms) { hit.userData.glow0 = hit.material.uniforms.uGlow.value; hit.material.uniforms.uGlow.value = 0.9; }
+    label.textContent = hit.userData.owner?.userData?.part?.n || "component";
+    label.style.display = "block";
+    label.style.left = pointerAt.clientX + 14 + "px"; label.style.top = pointerAt.clientY + 10 + "px";
+  } else label.style.display = "none";
+  hovered = hit;
+}
+
+addEventListener("dragover", (e) => { e.preventDefault(); $("drop").style.display = "grid"; });
+addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("drop").style.display = "none"; });
+addEventListener("drop", async (e) => {
+  e.preventDefault(); $("drop").style.display = "none";
+  const file = e.dataTransfer.files[0];
+  if (!file) return;
+  try { await loadFile(file.name, await file.arrayBuffer()); } catch (err) { toast(String(err.message || err)); }
+});
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------------------------------------------------------------- animation
+const easeOutBack = (k) => 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
+function animate() {
+  const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
+  shared.uTime.value = t;
+
+  coast(dt);
+
+  // explode, and fit the model (assembled or exploded) onto the base
+  S.explode += (S.explodeTarget - S.explode) * Math.min(1, dt * 6);
+  const e = S.explode;
+  if (fit.pivotA) view.home.lerpVectors(fit.pivotA, fit.pivotE, e);  // turn around the parts, wherever they are
+  proj.disc.material.uniforms.uFade.value += ((S.focus ? 0.25 : 1) - proj.disc.material.uniforms.uFade.value) * Math.min(1, dt * 6);
+  fit.scale += (fit.targetScale - fit.scale) * 0.08;
+  fit.pos.lerp(fit.targetPos, 0.08);
+  model.scale.setScalar(fit.scale); model.position.copy(fit.pos);
+  for (const g of parts) {
+    const u = g.userData, k = Math.min(1, (t - u.born) / 0.55);
+    g.scale.copy(u.size).multiplyScalar(Math.max(0.001, easeOutBack(k)));
+    u.fade += ((S.focus && S.focus !== g ? 0.08 : 1) - u.fade) * Math.min(1, dt * 8);  // others fade while one is focused
+    u.mesh.material.uniforms.uOpacity.value = (u.part.c === "glass" ? 0.5 : 1) * Math.min(1, k * 1.4) * u.fade;
+    u.edges.material.opacity = 0.85 * u.fade;
+    g.position.copy(u.home).addScaledVector(u.push, e);
+  }
+  for (const o of model.children) if (o.userData.file) { const k = Math.min(1, (t - o.userData.born) / 0.8); o.children[0].visible = k > 0; }
+
+  updateHover();
+  controls.update(dt);
+  renderer.render(scene, camera);
+  $("clock").textContent = new Date().toLocaleTimeString([], { hour12: false });
+  requestAnimationFrame(animate);
+}
+animate();
+
+function ready() {
+  window.pywebview.api.ready().then((cfg) => {
+    if (cfg && cfg.brand) $("brand").textContent = `${cfg.brand} // Holographic projection`;
+    if (cfg && cfg.momentum != null) window.holo.setMomentum(cfg.momentum);
+  });
+}
+if (window.pywebview) ready(); else addEventListener("pywebviewready", ready);
+</script>
+</body>
+</html>

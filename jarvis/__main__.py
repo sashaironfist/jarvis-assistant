@@ -1,22 +1,23 @@
-"""Start Jarvis.  python -m jarvis [--text] [--ptt] [--mute] [--say TEXT] [--list-devices] [--download-models]"""
+"""Start Jarvis.
+
+    python -m jarvis                 the GUI (default)
+    python -m jarvis --console       in the terminal: talk, press Enter to talk now, or type
+    python -m jarvis --text          in the terminal, typing only (no microphone)
+    python -m jarvis --say "Hello"   test the voice
+    python -m jarvis --list-devices  list microphones
+    python -m jarvis --download-models
+    python -m jarvis --download-voices extra British voices to choose from in Settings
+    python -m jarvis --make-shortcut [--icon picture.png]   a desktop shortcut (optionally with your own icon)
+"""
 
 import argparse
-import re
+import os
 import sys
 import threading
 import urllib.request
 
 from . import __version__
 from .config import MODELS_DIR, load_config
-
-SLEEP_PHRASES = ("goodbye", "good bye", "go to sleep", "that's all", "that is all",
-                 "never mind", "nevermind", "stop listening", "thanks that's it")
-FORGET_PHRASES = ("forget everything", "new conversation", "start over", "clear your memory")
-
-
-def matches(text, phrases):
-    t = re.sub(r"[^a-z' ]", "", text.lower()).strip()
-    return any(t == p or t.endswith(" " + p) or t.startswith(p + " ") for p in phrases)
 
 
 # ------------------------------------------------------------------ model downloads
@@ -54,120 +55,129 @@ def download_models(cfg):
     print("Models ready.")
 
 
-# ------------------------------------------------------------------ main loops
-
-def run_text(cfg, brain, mouth):
-    print(f"Type to talk to {cfg['name']}. 'exit' to quit.\n")
-    while True:
-        try:
-            text = input("You: ").strip()
-        except EOFError:
-            return
-        if not text:
-            continue
-        if text.lower() in ("exit", "quit"):
-            return
-        if matches(text, FORGET_PHRASES):
-            brain.reset()
-            reply = "Done. Fresh start."
-        else:
-            reply = brain.ask(text)
-        print(f"{cfg['name']}: {reply}\n")
-        if mouth:
-            mouth.say(reply)
+EXTRA_VOICES = ("en_GB-semaine-medium", "en_GB-vctk-medium")
 
 
-def run_voice(cfg, brain, mouth, ears, push_to_talk):
+def download_extra_voices():
+    for i, name in enumerate(EXTRA_VOICES, 1):
+        print(f"{i}/{len(EXTRA_VOICES)}  Piper voice {name} (about 77 MB)...")
+        download_piper_voice(name)
+    print("Done. Pick a voice in Settings, Voice.")
+
+
+# ------------------------------------------------------------------ console mode
+
+def run_console(cfg, text_only, mute):
+    from .assistant import Assistant
+    from .brain import BrainUnavailable
     name = cfg["name"]
-    wake_phrase = cfg["wake_word"].replace("_", " ") if not cfg["wake_word"].endswith(".onnx") else "the wake word"
-    ears.start()
-    mouth.say(f"{name} online.")
-    while True:
-        if push_to_talk:
-            input("\nPress Enter, then speak...")
-        else:
-            print(f"\nListening for \"{wake_phrase}\"...  (Ctrl+C to quit)")
-            ears.wait_for_wake_word()
-        mouth.chime()
-        ears.flush()
 
-        wait = 5.0
-        while True:  # keep the conversation going until it goes quiet
-            audio = ears.record_command(wait_for_start=wait)
-            if audio is None:
-                break
-            text = ears.transcribe(audio)
-            if not text:
-                break
-            print(f"You: {text}")
-            if matches(text, SLEEP_PHRASES):
-                mouth.say("Very good.")
-                break
-            if matches(text, FORGET_PHRASES):
-                brain.reset()
-                reply = "Done. Fresh start."
-            else:
-                reply = brain.ask(text)
-            print(f"{name}: {reply}")
-            mouth.say(reply)
-            ears.flush()
-            wait = float(cfg["follow_up_seconds"])
-            if push_to_talk or wait <= 0:
-                break
+    def on_event(kind, data):
+        if kind == "message":
+            if data["role"] == "user" and data["source"] == "voice":
+                heard = data.get("heard")
+                extra = f"   (heard \"{heard}\", fixed by your profile)" if heard and heard != data["text"] else ""
+                print(f"You: {data['text']}{extra}")
+            elif data["role"] == "assistant" and data["source"] != "timer":
+                print(f"{name}: {data['text']}\n")
+        elif kind == "state" and data["state"] == "idle" and not text_only:
+            print(f"\nListening for \"hey {name.lower()}\"...  (Enter = talk now, or type a message; Ctrl+C quits)")
+        elif kind == "confirm":
+            detail = f"\n    {data['detail']}" if data.get("detail") else ""
+            print(f"\n{name}: {data['question']}{detail}\n  Type yes or no{' (or say it)' if data.get('voice') else ''}.")
+        elif kind == "confirm_done":
+            print("  Going ahead." if data["answer"] else "  Not done.")
+        elif kind == "task":
+            step = 100 if data.get("done") else int((data.get("percent") or 0) // 10 * 10)
+            if progress.get(data["id"]) != step:  # every 10%, not every update
+                progress[data["id"]] = step
+                print(f"  [{data['label']}: {'done' if data.get('done') else str(step) + '%'}]")
+
+    progress = {}
+
+    try:
+        assistant = Assistant(cfg, on_event=on_event, voice=not text_only, speak=not mute)
+    except BrainUnavailable as e:
+        sys.exit(str(e))
+    def quit_now(restart):  # "close yourself"
+        assistant.shutdown()
+        os._exit(0)
+    assistant.on_exit = quit_now
+    print(f"Brain: {cfg['llm_model']} (via Ollama)")
+    if assistant.mouth:
+        print(f"Voice: {assistant.mouth.voice.name}")
+
+    try:
+        if not text_only:
+            threading.Thread(target=assistant.run_voice, daemon=True).start()
+        else:
+            print(f"Type to talk to {name}. 'exit' to quit.\n")
+        while True:
+            try:
+                text = input("" if not text_only else "You: ").replace("﻿", "").strip()  # piped input may start with a BOM
+            except EOFError:
+                return
+            if text.lower() in ("exit", "quit"):
+                return
+            if text and assistant.pending_confirm:  # the answer to "shall I...?"
+                assistant.answer_confirm_text(text)
+            elif text:
+                # in a thread, so this loop can still read a yes/no if the command asks for one
+                turn = threading.Thread(target=assistant.handle, args=(text, "typed"), daemon=True)
+                turn.start()
+                while turn.is_alive():
+                    turn.join(0.1)
+                    if assistant.pending_confirm:
+                        try:
+                            answer = input("yes/no: ").replace("﻿", "").strip()
+                        except EOFError:
+                            answer = "no"
+                        assistant.answer_confirm_text(answer)
+            elif not text_only:
+                assistant.listen_now()
+    finally:
+        assistant.shutdown()
 
 
 def main():
-    if hasattr(sys.stdout, "reconfigure"):
+    if sys.stdout and hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     parser = argparse.ArgumentParser(prog="jarvis", description="A free, private voice assistant for Windows.")
-    parser.add_argument("--text", action="store_true", help="type instead of talking")
-    parser.add_argument("--mute", action="store_true", help="with --text: don't speak the replies")
-    parser.add_argument("--ptt", action="store_true", help="press Enter to talk instead of using the wake word")
+    parser.add_argument("--console", action="store_true", help="run in the terminal instead of the GUI")
+    parser.add_argument("--text", action="store_true", help="terminal, typing only (no microphone)")
+    parser.add_argument("--mute", action="store_true", help="with --text or --console: don't speak replies")
     parser.add_argument("--say", metavar="TEXT", help="speak TEXT and exit (to test the voice)")
     parser.add_argument("--list-devices", action="store_true", help="list microphones and exit")
     parser.add_argument("--download-models", action="store_true", help="download the speech models and exit")
+    parser.add_argument("--download-voices", action="store_true", help="download extra British voices and exit")
+    parser.add_argument("--make-shortcut", action="store_true", help="put a shortcut to the Jarvis window on the desktop")
+    parser.add_argument("--icon", metavar="PICTURE", help="with --make-shortcut: make the icon from this picture")
     args = parser.parse_args()
     cfg = load_config()
 
     if args.list_devices:
         from .ears import list_input_devices
         list_input_devices()
-        return
-    if args.download_models:
+    elif args.download_models:
         download_models(cfg)
-        return
-
-    print(f"{cfg['name']} v{__version__}")
-    mouth = None
-    if not (args.text and args.mute):
+    elif args.download_voices:
+        download_extra_voices()
+    elif args.make_shortcut:
+        from .shortcut import CUSTOM_ICON, create_shortcut, make_icon
+        if args.icon:
+            make_icon(CUSTOM_ICON, source=args.icon)
+            print(f"Icon made from {args.icon}.")
+        print(f"Shortcut created: {create_shortcut(cfg)}")
+    elif args.say:
         from .mouth import Mouth
-        mouth = Mouth(cfg)
-        print(f"Voice: {mouth.voice.name}")
-    if args.say:
-        mouth.say(args.say)
-        return
-
-    from .brain import Brain
-    from .tools import Toolbox
-    announce = mouth.announce if mouth else (lambda text: print(f"\n{cfg['name']}: {text}"))
-    brain = Brain(cfg, Toolbox(cfg, announce))
-    brain.check()
-    print(f"Brain: {cfg['llm_model']} (via Ollama)")
-    threading.Thread(target=brain.warm_up, daemon=True).start()
-
-    try:
-        if args.text:
-            run_text(cfg, brain, mouth)
-            return
-        from .ears import Ears
-        ears = Ears(cfg, mouth)
-        try:
-            run_voice(cfg, brain, mouth, ears, args.ptt)
-        finally:
-            ears.stop()
-    finally:
-        brain.unload()
+        Mouth(cfg).say(args.say)
+    elif args.console or args.text:
+        print(f"{cfg['name']} v{__version__}")
+        run_console(cfg, text_only=args.text, mute=args.mute)
+    else:
+        from .gui import run_gui
+        run_gui(cfg)
 
 
 if __name__ == "__main__":

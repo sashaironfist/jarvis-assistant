@@ -1,0 +1,23 @@
+{
+  "name": "Jarvis",
+  "address_user_as": "",
+
+  "llm_model": "gemma4:e4b",
+  "ollama_url": "http://localhost:11434",
+
+  "wake_word": "hey_jarvis",
+  "wake_threshold": 0.5,
+  "whisper_model": "base.en",
+  "input_device": null,
+  "follow_up_seconds": 5,
+
+  "tts_engine": "auto",
+  "piper_voice": "en_GB-alan-medium",
+  "windows_voice": "David",
+  "speech_rate": 0,
+
+  "units": "metric",
+  "home_city": "",
+  "search_url": "https://www.google.com/search?q={}",
+  "notes_file": "notes.txt"
+}

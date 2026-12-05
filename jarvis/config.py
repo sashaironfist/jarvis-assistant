@@ -22,6 +22,7 @@ DEFAULTS = {
 
     # Brain (a local model served by Ollama)
     "llm_model": "gemma4:e4b",
+    "hologram_model": "qwen3.5:9b",  # designs holograms; empty = use llm_model
     "ollama_url": "http://localhost:11434",
 
     # Ears

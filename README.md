@@ -48,7 +48,7 @@ Shutting down, restarting, deleting things and force-quitting **always** ask. Ot
 - Windows 10 or 11 (the window uses Microsoft Edge WebView2, which Windows 11 has built in and most Windows 10 PCs already have)
 - [Python](https://www.python.org/downloads/) 3.10 to 3.13
 - [Ollama](https://ollama.com) (free; runs the AI model)
-- 8 GB of RAM at least (16 GB is better) and about 9 GB of disk space
+- 8 GB of RAM at least (16 GB is better, and needed for the best holograms) and about 16 GB of disk space (9 GB without the hologram model)
 - A microphone (without one, you can still type in the chat)
 
 No graphics card needed. On a laptop CPU (tested on a Ryzen 7 8845HS), replies take about 3 to 5 seconds.
@@ -60,7 +60,7 @@ No graphics card needed. On a laptop CPU (tested on a Ryzen 7 8845HS), replies t
    git clone https://github.com/sashaironfist/jarvis-assistant.git "$HOME\Documents\Jarvis"
    ```
 2. Install [Ollama](https://ollama.com) if you don't have it.
-3. Double-click **`setup.bat`**. It installs the Python packages (about 200 MB), downloads the speech models (about 200 MB), and downloads the AI model if you don't have it (about 7 GB).
+3. Double-click **`setup.bat`**. It installs the Python packages (about 200 MB), downloads the speech models (about 200 MB), and downloads the AI models you don't have yet: the chat model (about 7 GB) and, if you say yes, the hologram model (about 6.6 GB). Run it again any time to fetch anything that's missing.
 4. Double-click **`start.bat`** (or the **J.A.R.V.I.S.** shortcut setup offers to put on your desktop). The Jarvis window opens: say **"Hey Jarvis"**, or click the orb.
 
 To make the desktop shortcut later, or give it your own icon (any picture; it's cut into a circle and kept only on your PC):

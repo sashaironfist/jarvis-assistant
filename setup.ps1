@@ -1,5 +1,5 @@
 # Jarvis setup: makes a private Python environment (.venv), installs the Python
-# packages, downloads the speech models, and checks that Ollama has the AI model.
+# packages, downloads the speech models, and checks that Ollama has the AI models (chat and holograms).
 # Run it with setup.bat (double-click), or:  powershell -ExecutionPolicy Bypass -File setup.ps1
 
 Set-Location $PSScriptRoot
@@ -62,13 +62,43 @@ if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) {
     Write-Host "Install it from https://ollama.com, then run setup again." -ForegroundColor Yellow
     exit 1
 }
-$model = (Get-Content config.json -Raw | ConvertFrom-Json).llm_model
-if (-not $model) { $model = "gemma4:e4b" }
-$installed = (& ollama list) -join "`n"
-if ($installed -notmatch [regex]::Escape($model)) {
-    Write-Host "Downloading the AI model $model (a few GB, one time)..."
-    & ollama pull $model
-    if ($LASTEXITCODE -ne 0) { Stop-Setup "Couldn't download $model." }
+# Which models: your settings if you've changed them, otherwise the defaults
+$models = (& $venvPython -c "from jarvis.config import load_config; c = load_config(); print(c['llm_model']); print(c.get('hologram_model') or '')") 2>$null
+$chatModel = if ($models -and $models[0]) { "$($models[0])".Trim() } else { "gemma4:e4b" }
+$holoModel = if ($models -and $models.Count -gt 1) { "$($models[1])".Trim() } else { "" }
+
+function Test-OllamaModel($name) {
+    # `ollama list` names models like "gemma4:e4b" or "llama3:latest"
+    $want = if ($name -match ":") { $name } else { "${name}:latest" }
+    foreach ($line in (& ollama list) | Select-Object -Skip 1) {
+        if (($line -split "\s+")[0] -eq $want) { return $true }
+    }
+    return $false
+}
+
+if (-not (Test-OllamaModel $chatModel)) {
+    Write-Host "Downloading the chat AI model $chatModel (a few GB, one time)..."
+    & ollama pull $chatModel
+    if ($LASTEXITCODE -ne 0) { Stop-Setup "Couldn't download $chatModel." }
+} else {
+    Write-Host "Chat AI model: $chatModel (already installed)"
+}
+
+# The hologram designer is a bigger model; holograms still work without it, just less well
+if ($holoModel -and $holoModel -ne $chatModel) {
+    if (Test-OllamaModel $holoModel) {
+        Write-Host "Hologram AI model: $holoModel (already installed)"
+    } else {
+        Write-Host ""
+        Write-Host "Holograms are designed by a bigger AI model, $holoModel (about 6.6 GB). Without it, the chat model designs them, less well."
+        $answer = Read-Host "Download $holoModel now? (Y/n)"
+        if ($answer -notmatch '^\s*n') {
+            & ollama pull $holoModel
+            if ($LASTEXITCODE -ne 0) { Write-Host "Couldn't download $holoModel. Holograms will use $chatModel; run setup again to retry." -ForegroundColor Yellow }
+        } else {
+            Write-Host "Skipped. Get it any time with: ollama pull $holoModel"
+        }
+    }
 }
 
 # 5. Desktop shortcut (optional)

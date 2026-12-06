@@ -48,7 +48,7 @@ Shutting down, restarting, deleting things and force-quitting **always** ask. Ot
 - Windows 10 or 11 (the window uses Microsoft Edge WebView2, which Windows 11 has built in and most Windows 10 PCs already have)
 - [Python](https://www.python.org/downloads/) 3.10 to 3.13
 - [Ollama](https://ollama.com) (free; runs the AI model)
-- 8 GB of RAM at least (16 GB is better) and about 9 GB of disk space
+- 8 GB of RAM at least (16 GB is better, and needed for the best holograms) and about 16 GB of disk space (9 GB without the hologram model)
 - A microphone (without one, you can still type in the chat)
 
 No graphics card needed. On a laptop CPU (tested on a Ryzen 7 8845HS), replies take about 3 to 5 seconds.
@@ -60,7 +60,7 @@ No graphics card needed. On a laptop CPU (tested on a Ryzen 7 8845HS), replies t
    git clone https://github.com/sashaironfist/jarvis-assistant.git "$HOME\Documents\Jarvis"
    ```
 2. Install [Ollama](https://ollama.com) if you don't have it.
-3. Double-click **`setup.bat`**. It installs the Python packages (about 200 MB), downloads the speech models (about 200 MB), and downloads the AI model if you don't have it (about 7 GB).
+3. Double-click **`setup.bat`**. It installs the Python packages (about 200 MB), downloads the speech models (about 200 MB), and downloads the AI models you don't have yet: the chat model (about 7 GB) and, if you say yes, the hologram model (about 6.6 GB). Run it again any time to fetch anything that's missing.
 4. Double-click **`start.bat`** (or the **J.A.R.V.I.S.** shortcut setup offers to put on your desktop). The Jarvis window opens: say **"Hey Jarvis"**, or click the orb.
 
 To make the desktop shortcut later, or give it your own icon (any picture; it's cut into a circle and kept only on your PC):
@@ -126,7 +126,7 @@ Say **"make a hologram of a …"** (a sports car, a jet engine, a castle, a robo
 - Ask for changes ("add a spoiler", "make the wheels bigger") and Jarvis redesigns it.
 - **Save** it as `.glb` (opens in Windows' 3D Viewer, Blender, game engines) or `.stl` (for 3D printing), or **Open** / drag in your own `.glb`, `.gltf`, `.stl` or `.obj` file to project it.
 
-The models are made by a small local AI, so think "detailed sketch", not CAD.
+The models are made by a small local AI, so think "detailed sketch", not CAD. To help it, the AI first writes a short plan (what makes the thing recognisable, and for a scene like a theme park, which landmarks to build). It then describes each part by what it's attached to and its real size ("the cab sits on top of the body, towards the front"), instead of guessing 3D coordinates. Jarvis works out the exact positions itself (`jarvis/assembly.py`), so parts don't float apart, pairs like wheels and wings come out as mirror images, and rows and rings of parts are evenly spaced.
 
 ## Protocols
 
@@ -200,6 +200,7 @@ Most of these are also in the window's Settings, which is easier.
 | `name` | What the assistant calls itself |
 | `address_user_as` | How it addresses you now and then: `"sir"`, `"ma'am"`, your name, or `""` for nothing |
 | `llm_model` | Any Ollama model that supports tools. `gemma4:e4b` is the default because it was the fastest *reliable* one in testing. `qwen3.5:4b` is smart but about 3 times slower on a CPU. Tiny models (`gemma4:e2b`, `qwen3.5:0.8b`) are quick but often *say* they did something without doing it |
+| `hologram_model` | The model that designs holograms. `qwen3.5:9b` by default: it plans 3D layouts much better than the chat model, and it only loads while a hologram is being made. Install it with `ollama pull qwen3.5:9b` (6.6 GB). Leave it empty, or skip installing it, to use `llm_model` instead |
 | `wake_word` | `hey_jarvis`, another [openWakeWord](https://github.com/dscripka/openWakeWord) model (`alexa`, `hey_mycroft`), or a path to your own `.onnx` |
 | `wake_threshold` | 0 to 1. Raise it if it wakes up by accident; lower it if it doesn't hear you. Voice training sets this for you |
 | `whisper_model` | `tiny.en` (fastest), `base.en`, `small.en` (most accurate, best for accents) |
@@ -268,7 +269,7 @@ GitHub runs them on every pull request and every push to `main`.
 - **It hears itself talking.** Use headphones, or lower your speaker volume.
 - **Setup says the path is too long, or "The filename or extension is too long".** Windows can't load some libraries from very deep folders. Move the Jarvis folder somewhere like `C:\Jarvis`, delete the `.venv` folder inside it, and run setup again.
 - **Diagnostics say the admin prompt was declined.** SFC, DISM and CHKDSK need administrator rights: say the command again and click **Yes** on Windows' prompt. On a standard (non-admin) account, someone with an admin password has to approve it.
-- **The hologram looks odd or simple.** It's designed by the local AI from basic shapes. Ask for changes ("make the wings longer"), or try again for a different design. A bigger `llm_model` makes better models but is slower.
+- **The hologram looks odd or simple.** It's designed by the local AI from basic shapes. Ask for changes ("make the wings longer"), or try again for a different design. Make sure `qwen3.5:9b` is installed (see `hologram_model`); without it, the smaller chat model designs them.
 - **Slow answers.** The very first answer after starting takes longer while the model loads (Jarvis does this in the background). After that, try the `base.en` or `tiny.en` speech model, or a smaller AI model (see `llm_model` above for the catch).
 
 ## Credits

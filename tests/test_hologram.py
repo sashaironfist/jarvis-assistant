@@ -99,6 +99,27 @@ class Model(unittest.TestCase):
         self.assertEqual(len(spec["parts"]), 1)
 
 
+class Progress(unittest.TestCase):
+    def test_reports_loading_planning_then_building_with_the_plan(self):
+        answer = json.dumps({"title": "Box", "plan": "One plain box.",
+                             "parts": [{"n": "body", "s": "box", "on": "", "at": "center",
+                                        "size": [10, 10, 10], "c": "cyan"}]})
+        lines = [json.dumps({"message": {"content": answer[i:i + 7]}}) for i in range(0, len(answer), 7)]
+        reply = io.BytesIO(("\n".join(lines) + "\n" + json.dumps({"done": True}) + "\n").encode())
+        seen = []
+        cfg = {"llm_model": "chat", "hologram_model": "", "ollama_url": "http://localhost:11434"}
+        with mock.patch("urllib.request.urlopen", lambda req, timeout: reply):
+            stream_model(cfg, design_prompt("a box"), lambda part: None, on_progress=seen.append)
+        phases = [s["phase"] for s in seen]
+        self.assertEqual(sorted(set(phases), key=phases.index), ["loading", "planning", "building"])
+        self.assertEqual(seen[-1]["plan"], "One plain box.")
+
+    def test_plan_is_read_while_it_is_still_being_written(self):
+        stream = PartStream()
+        stream.feed('{"title": "Fan", "plan": "A base, a \\"pole\\" and bla')
+        self.assertEqual(stream.plan, 'A base, a "pole" and bla')
+
+
 class ParseView(unittest.TestCase):
     def test_view_commands(self):
         cases = {

@@ -22,7 +22,11 @@ DEFAULTS = {
 
     # Brain (a local model served by Ollama)
     "llm_model": "gemma4:e4b",
+    "effort": "normal",  # how hard I think: quick, normal or thorough (right-click the window to change)
+    "smart_model": "",  # a bigger model for effort "thorough", e.g. "qwen3.5:9b" (smarter, ~1 min a reply); empty = llm_model
+    "notice_active_window": True,  # tell the AI which window you're in, so "this" and "it" make sense
     "hologram_model": "qwen3.5:9b",  # designs holograms; empty = use llm_model
+    "update_notice": True,           # tell me when a newer Jarvis is on GitHub, each time the window opens
     "ollama_url": "http://localhost:11434",
 
     # Ears
@@ -67,6 +71,30 @@ DEFAULTS = {
         "goodnight": [{"tool": "media", "action": "stop"},
                       {"say": "Goodnight."},
                       {"tool": "power", "action": "sleep"}],
+        "focus": [{"tool": "windows", "action": "minimize_all"},
+                  {"tool": "media", "action": "stop"},
+                  {"tool": "volume", "action": "set", "level": 20},
+                  {"tool": "set_timer", "seconds": 1500, "label": "focus session: time for a break"},
+                  {"say": "Focus protocol engaged. Twenty-five minutes on the clock. "
+                          "I'll tell you when to take a break."}],
+        # "report": true says what the tool found
+        "good morning": [{"say": "Good morning."},
+                         {"tool": "get_weather", "report": True},
+                         {"tool": "system_status", "what": "overview", "report": True},
+                         {"tool": "read_notes", "report": True}],
+        "health check": [{"say": "Running a quick health check."},
+                         {"tool": "system_status", "what": "overview", "report": True},
+                         {"tool": "system_status", "what": "top_cpu", "report": True},
+                         {"tool": "system_status", "what": "storage", "report": True}],
+        "movie night": [{"tool": "windows", "action": "minimize_all"},
+                        {"tool": "volume", "action": "set", "level": 60},
+                        {"say": "Movie night protocol. Popcorn is your department."}],
+        "silent running": [{"tool": "media", "action": "stop"},
+                           {"tool": "volume", "action": "set", "level": 0},
+                           {"say": "Silent running."}],
+        "back to work": [{"tool": "windows", "action": "restore_all"},
+                         {"tool": "volume", "action": "set", "level": 40},
+                         {"say": "Welcome back. Everything is where you left it."}],
     },
 }
 

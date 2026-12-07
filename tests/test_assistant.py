@@ -1,5 +1,7 @@
 """One turn of conversation, and asking permission before risky things."""
 
+import subprocess
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -202,6 +204,55 @@ class RiskyTools(unittest.TestCase):
         toolbox, host = self.toolbox(answer=False, confirm_commands=True)
         self.assertFalse(toolbox._ask("Open Notepad?"))
         self.assertEqual(host.questions, ["Open Notepad?"])
+
+    def test_changing_commands_always_ask_and_no_means_nothing_runs(self):
+        toolbox, host = self.toolbox(answer=False, confirm_commands=False)
+        with mock.patch("jarvis.tools.pc.powershell") as ps:
+            result = toolbox.run("run_command", {"command": "Remove-Item C:\\temp\\x", "purpose": "tidy up"})
+        self.assertIn("did not run", result)
+        self.assertEqual(len(host.questions), 1)
+        ps.assert_not_called()
+
+    def test_commands_run_in_a_folder_with_a_time_limit(self):
+        toolbox, host = self.toolbox(answer=True, confirm_commands=True)
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch("jarvis.tools.pc.powershell", return_value=(0, "hello", "")) as ps:
+            result = toolbox.run("run_command", {"command": "Get-ChildItem", "purpose": "list files",
+                                                 "folder": tmp, "minutes": 99})
+        self.assertEqual(result, "Exit code 0. Output:\nhello")
+        script, timeout = ps.call_args[0][0], ps.call_args[1]["timeout"]
+        self.assertTrue(script.startswith("Set-Location -LiteralPath"))
+        self.assertEqual(timeout, 10 * 60)  # capped at ten minutes
+
+    def test_slow_commands_are_stopped(self):
+        toolbox, _ = self.toolbox(answer=True, confirm_commands=False)
+        with mock.patch("jarvis.tools.pc.powershell", side_effect=subprocess.TimeoutExpired("powershell", 90)):
+            result = toolbox.run("run_command", {"command": "Get-Process", "purpose": "list apps"})
+        self.assertIn("still running", result)
+
+    def test_missing_folder(self):
+        toolbox, _ = self.toolbox(answer=True, confirm_commands=False)
+        self.assertIn("couldn't find", toolbox.run("run_command", {"command": "dir", "purpose": "list",
+                                                                  "folder": "Z:\\no\\such\\place"}))
+
+    def test_terminal_window(self):
+        with mock.patch("jarvis.tools.subprocess.Popen") as popen:
+            toolbox, host = self.toolbox(answer=False, confirm_commands=False)
+            self.assertIn("didn't open", toolbox.run("open_terminal", {"command": "npm run build"}))
+            popen.assert_not_called()  # a command in it always asks first
+            self.assertTrue(toolbox.run("open_terminal", {}).startswith("Terminal open"))
+            self.assertEqual(popen.call_args[0][0][:2], ["powershell.exe", "-NoExit"])
+            self.assertEqual(len(host.questions), 1)
+
+    def test_protocol_steps_can_report_what_they_found(self):
+        toolbox, _ = self.toolbox(answer=True, confirm_commands=False)
+        toolbox.cfg["protocols"] = {"tea": [{"say": "Kettle on."}, {"tool": "set_timer", "seconds": 240, "report": True},
+                                            {"tool": "set_timer", "seconds": 60}]}
+        reply = toolbox.run("run_protocol", {"name": "tea protocol"})
+        self.assertTrue(reply.startswith("Kettle on. "))
+        self.assertEqual(reply.count("4 minute"), 1)  # the reported timer, in order
+        self.assertNotIn("1 minute", reply)           # the quiet one
+        self.assertEqual(self.fake["Timer"].call_count, 2)
 
     def test_unknown_tools_and_arguments(self):
         toolbox, _ = self.toolbox(answer=False, confirm_commands=True)

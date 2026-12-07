@@ -382,6 +382,22 @@ class Repairs(unittest.TestCase):
         self.assertLess(parts["main sail"]["p"][1], mast_top)              # not floating above the mast
         self.assertLess(parts["main sail"]["p"][2], parts["mast"]["p"][2])  # behind it
 
+    def test_a_loop_de_loop_becomes_an_upright_ring(self):
+        ground = {"n": "ground", "s": "box", "on": "", "at": "center", "size": [1200, 10, 1200]}
+        loop = {"n": "coaster loop-de-loop", "s": "capsule", "on": "ground", "at": "top", "size": [400, 400, 60]}
+        part = by_name(assemble([ground, loop]))["coaster loop-de-loop"]
+        self.assertEqual(part["s"], "torus")
+        self.assertAlmostEqual(abs(part["r"][2]), 90)   # standing up, ring across the track
+        self.assertLess(part["d"][1], part["d"][0] / 5)  # a thin tube
+
+    def test_track_standing_on_end_is_laid_down(self):
+        ground = {"n": "ground", "s": "box", "on": "", "at": "center", "size": [1200, 10, 1200]}
+        track = {"n": "track straight", "s": "box", "on": "ground", "at": "top", "size": [15, 380, 15]}
+        post = {"n": "track support", "s": "box", "on": "ground", "at": "top", "pos": [300, 0, 0], "size": [20, 300, 20]}
+        parts = by_name(assemble([ground, track, post]))
+        self.assertLess(parts["track straight"]["d"][1], parts["track straight"]["d"][2] / 5)  # lying flat
+        self.assertGreater(parts["track support"]["d"][1], parts["track support"]["d"][0])    # posts stay up
+
     def test_a_huge_ground_is_shrunk_to_table_size(self):
         ground = {"n": "ground", "s": "box", "on": "", "at": "center", "size": [3000, 10, 2000]}
         ride = {"n": "ride", "s": "box", "on": "ground", "at": "top", "size": [400, 400, 400]}

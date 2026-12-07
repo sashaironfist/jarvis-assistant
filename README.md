@@ -2,7 +2,7 @@
 
 A free, private voice assistant for Windows. Say **"Hey Jarvis"**, ask for something, and it answers out loud or does it on your PC: run system diagnostics, manage windows and apps, and build holographic 3D models you can spin around. It comes with a small desktop window: an animated orb, an optional chat, and settings.
 
-Everything runs **on your own computer**: no accounts, no API keys, no subscriptions, and your voice never leaves your PC. (Only the weather tool goes online, to wttr.in, and "look up …" asks Wikipedia.)
+Everything runs **on your own computer**: no accounts, no API keys, no subscriptions, and your voice never leaves your PC. (Only the weather tool goes online, to wttr.in, "look up …" asks Wikipedia, and the update check asks GitHub for the newest version number.)
 
 ```
  "Hey Jarvis"        speech → text          thinks + uses tools        text → speech
@@ -19,7 +19,7 @@ Everything runs **on your own computer**: no accounts, no API keys, no subscript
 | "What's the weather in London?" | Live weather |
 | "Volume to 30" / "Mute" / "Next song" | Volume and media keys |
 | "Set a 10 minute timer for pasta" | Speaks up when time's up |
-| "Remember that my locker code is 4512" / "What are my notes?" | Saves and reads notes (`notes.txt`) |
+| "Take a note: buy milk and eggs" / "What are my notes?" | Saves and reads notes (`notes.txt`) |
 | "System status" / "What's using my CPU?" / "How much storage is left?" | CPU, memory, drives, battery and the busiest apps |
 | "Light system diagnostics" / "Deep system diagnostics" / "Run SFC diag" | Checks and repairs Windows (see [System diagnostics](#system-diagnostics)) |
 | "Network check" | Connection, latency and DNS, with a DNS flush if lookups fail |
@@ -30,8 +30,14 @@ Everything runs **on your own computer**: no accounts, no API keys, no subscript
 | "Clean up temp files" / "Update my apps" / "Empty the recycle bin" | Maintenance (asks first) |
 | "Shut down" / "Restart the PC" / "Lock the PC" / "Cancel the shutdown" | Power (shutting down gives you 30 seconds to cancel) |
 | "House party protocol" | Runs a protocol: several actions in a row (see [Protocols](#protocols)) |
+| "Open a terminal in Downloads" / "Rename every photo in this folder by date" | A PowerShell window, or a command or whole script run for you (see [Terminal](#terminal)) |
 | "Close yourself" / "Restart yourself" / "Mute your mic" | Jarvis itself |
+| "Remember that I'm vegetarian" / "What do you know about me?" | Remembers facts about you between conversations (see [Smarts](#smarts)) |
+| "What does this error mean?" / "What's on my screen?" | Knows which window you're in, and can look at your screen |
+| Attach a PDF, photo, spreadsheet, recording... and ask about it | Reads almost any file (see [Attaching files](#attaching-files)) |
 | "Explain black holes in one sentence" | General questions and chat |
+
+Jarvis reads your tone, too: "oh brilliant, it's raining again" gets sympathy, not a cheerful weather report, and a sarcastic "sure, delete everything, why not" is never taken as an order.
 
 After it answers, you can ask a follow-up for a few seconds without saying "Hey Jarvis" again. Say "goodbye" or "never mind" to end early, and "start over" to make it forget the conversation.
 
@@ -77,7 +83,10 @@ To make the desktop shortcut later, or give it your own icon (any picture; it's 
 - **Mic button**: mutes Jarvis's microphone (only Jarvis stops listening, nothing changes in Windows).
 - **Hologram** (cube, top right): opens the projector, showing the last model Jarvis made.
 - **Progress bars** appear under the header while diagnostics and scans run, and **permission cards** pop up when Jarvis needs a yes (the orb turns amber while it waits).
-- **Settings** (gear): voice, speed, AI effect, microphone, wake word sensitivity, how long to wait when you pause, the speech model, hologram spin momentum, whether commands ask first, and everything in the next section.
+- **Settings** (gear): voice, speed, AI effect, microphone, wake word sensitivity, how long to wait when you pause, the speech model, hologram spin momentum, whether commands ask first, **Smarts** (answer effort, window awareness, what Jarvis remembers about you), **Updating Jarvis**, and everything in the next section.
+- **Right-click** anywhere for a menu: copy, paste, copy a message, ask again, read it aloud, "ask about this" for selected text, and **Answer effort**: *quick* (short and fast), *normal*, or *thorough* (thinks first and gives more detail, a little slower). The menu also has talk now, the mic, the chat, a new conversation, the projector and settings.
+- **Attach files** with the 📎 button, by dragging them onto the window, or by pasting (see [Attaching files](#attaching-files)).
+- **Update notices**: when a newer Jarvis is on GitHub, a card says so each time you open the window (see [Updating Jarvis](#updating-jarvis)).
 
 Your changes are saved to `profile/settings.json` and override `config.json`.
 
@@ -98,6 +107,10 @@ In the chat, type `/` to see the commands, with suggestions as you type: **↑ �
 | `/hologram [what]` · `/momentum [0 to 150]` | Open the projector or make a hologram, and how far a flick keeps it spinning |
 | `/notes` · `/note <text>` | Read or save notes |
 | `/mute` · `/unmute` | Jarvis's microphone |
+| `/update [now]` | Check GitHub for a newer Jarvis; `/update now` installs it (see [Updating Jarvis](#updating-jarvis)) |
+| `/memory [forget <words>\|forget all]` | What Jarvis remembers about you, or forget some (or all) of it |
+| `/effort [quick\|normal\|thorough]` | How much thought goes into answers: quick and short, normal, or thorough (thinks first, more detail, a little slower). Also in the right-click menu |
+| `/ps [command]` | Run a PowerShell command and see its output in the chat, or `/ps` alone to open a terminal window (also `/terminal`, `/cmd`) |
 | `/speak [on\|off]` · `/confirm [on\|off]` | Speak typed replies; ask before running commands |
 | `/settings` · `/shortcut` · `/version` | Open the settings, make a desktop shortcut, show what Jarvis is running on |
 | `/restart` · `/quit` | Restart or close Jarvis |
@@ -118,7 +131,7 @@ These tools need administrator rights, so **Windows shows its usual admin prompt
 
 ## Holograms
 
-Say **"make a hologram of a …"** (a sports car, a jet engine, a castle, a robot arm…). Jarvis's AI designs it out of simple 3D shapes, and the hologram window builds it piece by piece as the design streams in (about 30 to 60 seconds on a laptop CPU). Then:
+Say **"make a hologram of a …"** (a sports car, a jet engine, a castle, a roller coaster with a loop-de-loop…). Jarvis's AI designs it out of simple 3D shapes, and the hologram window builds it piece by piece as the design streams in (about 1 to 4 minutes on a laptop CPU). A **fabrication log** in the corner shows how it's going: waking the designer, planning (you can read the plan as it's written), placing parts (the newest ones are listed), with a timer and a progress bar. Then:
 
 - **Drag** to rotate it, **flick** it and it keeps spinning (how far: Settings → Holograms → *Spin momentum*), **right-drag** to pan, **scroll** to zoom. Point at a part to see its name.
 - **Explode** pulls the parts apart. In exploded view, **click a part to focus on it**: the camera glides to it and the rest fades. Click empty space or press Esc to go back.
@@ -138,8 +151,14 @@ A protocol is a list of actions that run together when you say "… protocol". T
 | Clean slate | Minimises every window |
 | Lockdown | Stops the music, minimises everything, locks the PC |
 | Goodnight | Stops the music and puts the PC to sleep (asks first) |
+| Focus | Minimises everything, stops the music, volume to 20%, and a 25-minute timer for a break |
+| Good morning | The weather, how the PC is doing, and your latest notes |
+| Health check | System status, what's using the CPU, and free disk space |
+| Movie night | Minimises everything, volume to 60% |
+| Silent running | Stops the music, volume to 0 |
+| Back to work | Brings your windows back, volume to 40% |
 
-Add your own under `"protocols"` in `config.json`. Each step is a tool with its settings, or something to say:
+Add your own under `"protocols"` in `config.json`. Each step is a tool with its settings, or something to say. Add `"report": true` to a step to have Jarvis say what it found (like the weather):
 
 ```json
 "work mode": [
@@ -148,6 +167,69 @@ Add your own under `"protocols"` in `config.json`. Each step is a tool with its 
   {"say": "Work mode engaged. Good luck."}
 ]
 ```
+
+## Smarts
+
+Jarvis's AI is small enough to run on a laptop, so it isn't a genius, but it tries to *understand* you rather than just match words:
+
+- **It knows what you're doing.** With each question it's told the title of the window you're in, so "what does this mean?" or "summarise this page" make sense. (Settings → Smarts → *Notice which window I'm in*. Only the title is used, and it stays on your PC.)
+- **It can look at your screen.** Ask "what's this error?" or "what am I looking at?" and it takes a screenshot, shows it to the AI (which can see pictures), and answers. The screenshot is never saved and never leaves your PC.
+- **It remembers you.** Say "remember that my sister is called Mia" (saved instantly, word for word) or just mention "I'm vegetarian", and it knows from then on, in every conversation. See or remove what it knows in Settings → Smarts, or with `/memory`. Say "forget what you know about my job" to remove something. It's kept in `profile/memory.json`, which is never uploaded.
+- **It thinks it through.** It works out what you actually mean, does every step of a multi-step request, asks one short question when a wrong guess would matter, and says when it isn't sure instead of making things up.
+- **Thorough mode thinks first.** Set *Answer effort* to **thorough** (right-click, Settings, or `/effort thorough`) and Jarvis works the problem through before answering: about 20 seconds instead of 5, and much better at sums, plans and tricky questions. For the biggest brain, set `smart_model` to `"qwen3.5:9b"` (the hologram model) in `config.json`: smarter still, but about a minute per answer.
+
+## Attaching files
+
+Click the 📎 next to the message box, **drag files onto the window**, or **paste** (Ctrl+V) a copied file or screenshot. Then ask about them ("summarise this", "what's the total on this invoice?", "what's said in this recording?"), or just send them and Jarvis says what they are.
+
+| Files | What Jarvis gets |
+|---|---|
+| Text, notes, code, JSON, logs, web pages, emails (`.eml`), notebooks | The text |
+| Tables (CSV, TSV, Excel) | The rows, plus exact quick facts for each number column (highest, lowest, total, average), because small AIs are shaky at sums |
+| Word, PowerPoint, OpenDocument, EPUB, RTF, PDF | The text (slides labelled) |
+| Pictures (PNG, JPG, GIF, WebP, BMP, TIFF...) | The picture itself: the AI can see it |
+| Audio (MP3, WAV, M4A, FLAC, OGG...) | What's said, written out by the speech recogniser (up to 30 minutes) |
+| Video (MP4, MKV, MOV, AVI, WebM...) | Four frames to look at, plus what's said |
+| Zip files | The list of what's inside |
+
+It's built to stay quick on a laptop: a long file isn't stuffed whole into the AI. It gets the beginning, and it searches the rest when it needs to (so "is there an error anywhere in this log?" works on a big file). After the answer, the file shrinks to a short note in the conversation, so later questions stay fast, and the AI can still look things up in it. Files you drop or paste can be up to 50 MB; with the 📎 button, up to 2 GB. Everything stays on your PC.
+
+PDFs: ordinary PDFs are read with a simple built-in reader. Scanned PDFs (pictures of pages) and some unusual ones come out empty; installing the free `pypdf` package (`.venv\Scripts\pip install pypdf`, about 300 KB) makes PDF reading much better, and Jarvis uses it automatically.
+
+## Terminal
+
+For jobs no other tool covers, Jarvis uses PowerShell:
+
+- **Ask for it**: "how many files are in my Downloads?", "rename every photo in Pictures\Trip by the date it was taken". Jarvis writes the command (or a whole multi-line script), shows it to you on a permission card, and runs it once you say yes. It can run in a folder you name and take up to 10 minutes. The output appears in the chat like a terminal (click its header to fold it), and Jarvis tells you what it means.
+- **Type it yourself**: `/ps Get-Printer` runs your own command and shows the output. Commands that change things still ask first.
+- **Open a window**: "open a terminal in Documents", or `/ps` alone, opens a real PowerShell window you can type in, for long or interactive jobs. If Jarvis wants to start a command in it, it asks first.
+
+## Updating Jarvis
+
+Jarvis checks GitHub for a newer version each time you open it, and shows a card when there is one. Nothing about you is sent: it only downloads the version number and the date of the newest change.
+
+- **If you downloaded Jarvis with `git clone`** (setup step 1), click **Update now** on the card, or in Settings → *Updating Jarvis* → **Check for updates now**, or type `/update`. Jarvis downloads the new version with git. Then run **`setup.bat`** once (for any new packages or models) and restart Jarvis. You can also do it by hand:
+  ```powershell
+  git pull
+  .\setup.bat
+  ```
+  Update now only works on the `main` branch, and won't overwrite Jarvis files you've changed yourself.
+- **If you downloaded a ZIP**, click **Get it from GitHub**, download the new ZIP, and unzip it over your old Jarvis folder, replacing the files. Then run **`setup.bat`**.
+
+Either way, **your `profile` folder is kept**: settings, voice training, your words and fixes, and what Jarvis remembers about you. To be extra safe before a big update, run `export-setup.bat` first (see below). Don't want the reminder? Click **Don't tell me again** on the card, or turn off *Tell me about updates* in Settings (`update_notice` in `config.json`).
+
+## Move Jarvis to another PC
+
+The code and AI models are the same on every PC (setup downloads them), but **your setup** (settings, voice training, your words and fixes, your icon) lives in the `profile` folder. To take it with you:
+
+1. On this PC, double-click **`export-setup.bat`**. It makes `Jarvis-setup-<date>.zip` on your desktop (the diagnostics logs are left out).
+2. On the new PC, install Jarvis as usual (see [Setup](#setup)), then run:
+   ```powershell
+   .\start.bat --import-setup "C:\path\to\Jarvis-setup-<date>.zip"
+   ```
+   Any profile already there is kept as `profile-before-import-<date>`, not deleted.
+
+The zip holds your voice profile, so keep it private. Mic tuning depends on the microphone, so run voice training again if the new PC's mic is different. If you downloaded extra voices (`--download-voices`), download them again on the new PC.
 
 ## Make it understand you
 
@@ -187,6 +269,8 @@ Jarvis doesn't imitate any real actor's voice. Pick the British voice you like b
 .\start.bat --list-devices     # list microphones
 .\start.bat --download-voices  # extra British voices
 .\start.bat --make-shortcut    # desktop shortcut (add --icon "picture.png" for your own icon)
+.\start.bat --export-setup     # zip your settings and voice profile onto the desktop
+.\start.bat --import-setup "Jarvis-setup.zip"   # bring them in on another PC
 ```
 
 In the terminal, "close yourself" quits, and when Jarvis asks permission you type yes or no.
@@ -220,6 +304,10 @@ Most of these are also in the window's Settings, which is easier.
 | `search_url` | Search engine, with `{}` where the query goes |
 | `confirm_commands` | `true` (default): ask before running commands. Risky ones (shutting down, deleting, force-quitting) always ask |
 | `hologram_momentum` | How far a flicked hologram keeps spinning: `0` stops when you let go, `0.7` is the default, `1` coasts longest (Settings goes up to 1.5) |
+| `effort` | How much thought goes into answers: `quick`, `normal` (default) or `thorough`. Also in the right-click menu |
+| `update_notice` | `true` (default): say so when a newer Jarvis is on GitHub, each time the window opens (see [Updating Jarvis](#updating-jarvis)) |
+| `smart_model` | A bigger model to use while effort is `thorough`, e.g. `qwen3.5:9b` (smarter, about a minute per answer). Empty (default) means `llm_model`, thinking first |
+| `notice_active_window` | `true` (default): tell the AI the title of the window you're in, so "this" makes sense |
 | `protocols` | Your protocols (see [Protocols](#protocols)) |
 
 ## Add your own abilities
@@ -251,9 +339,9 @@ They take about a second, and don't need Ollama, a microphone or speakers. They 
 - the instant phrases, and that ordinary requests still go to the AI;
 - slash commands;
 - that only a clear yes counts, and that shutting down or deleting always asks first;
-- holograms;
+- holograms, and the repairs that keep parts attached;
 - voice fixes;
-- settings;
+- settings, the update check, moving your setup to another PC, and the terminal tools (all faked: nothing runs or goes online);
 - that the window's pages parse (needs [Node.js](https://nodejs.org); skipped without it).
 
 GitHub runs them on every pull request and every push to `main`.

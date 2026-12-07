@@ -270,6 +270,24 @@ class Assembler:
             e["facing"] = side
             e["size"] = self._thin(e["size"], side)
 
+        # a loop-de-loop drawn as a capsule or a box: it's an upright ring, along the way the track runs
+        if words & {"loop", "loops", "hoop", "hoops"} and e["size"] and e["arrange"] != "spokes":
+            big = max(e["size"])
+            tube = max(min(e["size"]), 0.06 * big) if min(e["size"]) < 0.3 * big else 0.08 * big
+            e["s"], e["facing"] = "torus", e["facing"] if e["s"] == "torus" and e["facing"] else \
+                ("left" if p_size[2] >= p_size[0] else "front")
+            e["size"] = [tube, big, big] if e["facing"] in ("left", "right") else \
+                [big, big, tube] if e["facing"] in ("front", "back") else [big, tube, big]
+            if side == "center" and parent == self.root:
+                side = e["at"] = "top"
+
+        # a stretch of track standing on end like a pole: it lies along the ground (or the supports)
+        if words & {"track", "tracks", "rail", "rails"} and e["s"] == "box" and e["size"] and \
+                not words & {"support", "supports", "pillar", "pillars", "post", "posts", "leg", "legs", "column"}:
+            w, h, d = e["size"]
+            if h > 2 * max(w, d):
+                e["size"] = [max(w, d), min(w, d), h] if p_size[2] >= p_size[0] else [h, min(w, d), max(w, d)]
+
         # a sail drawn as a cone or a flag as a ball: they're thin, flat sheets
         if words & {"sail", "sails"} and not ("mill" in name or "mill" in parent_name) and e["s"] != "box":
             e["s"] = "wedge"

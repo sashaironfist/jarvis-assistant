@@ -88,6 +88,9 @@ class Assistant:
         self.commands = Commands(cfg, self.toolbox, self)
         self.brain = Brain(cfg, self.toolbox, log=log,
                            on_tool=lambda n, a, r: self.emit("tool", {"name": n, "args": a, "result": r}))
+        self.brain.context = self._what_user_is_doing
+        self.toolbox.see = self.brain.see
+        self._whisper = None  # a speech model for attached audio, when there's no microphone one
         self.brain.check()  # raises BrainUnavailable with advice if Ollama isn't ready
         threading.Thread(target=self.brain.warm_up, daemon=True).start()
 
@@ -116,13 +119,19 @@ class Assistant:
 
     # ---- talking
 
-    def handle(self, text, source="typed", heard=None):
-        """One turn of conversation, typed or spoken. Returns the reply."""
+    def handle(self, text, source="typed", heard=None, files=()):
+        """One turn of conversation, typed or spoken. files: names of attached files. Returns the reply."""
         with self._turn:
             self._source = source
+            attached = [f for f in (self.toolbox.files.find(n) for n in files or ()) if f]
             self.emit("message", {"id": next(self._ids), "role": "user", "text": text,
-                                  "source": source, "heard": heard})
-            if matches(text, FORGET_PHRASES):
+                                  "source": source, "heard": heard,
+                                  "files": [{"name": f.name, "summary": f.summary()} for f in attached]})
+            if attached:  # questions about files always go to the AI
+                self.set_state("thinking")
+                result = Reply(self.brain.ask(text.strip() or "I've attached this. Briefly, what is it, and "
+                                              "what's worth knowing about it?", files=attached))
+            elif matches(text, FORGET_PHRASES):
                 self.brain.reset()
                 result = Reply("Done. Fresh start.")
             else:
@@ -154,6 +163,42 @@ class Assistant:
             if source != "voice":
                 self.set_state(self._loop_state)
             return reply
+
+    # ---- files and context
+
+    def attach(self, path):
+        """Read a file the user attached, ready to send with their next message."""
+        from .attachments import read
+        f = self.toolbox.files.add(read(path, transcribe=self.transcribe))
+        self.log(f"  [file] {f.name}: {f.summary()}")
+        return {"name": f.name, "kind": f.kind, "summary": f.summary(), "readable": bool(f.text or f.images)}
+
+    def transcribe(self, path, max_seconds):
+        """What's said in an audio or video file (the speech model ignores the pictures)."""
+        model = self.ears.whisper if self.ears else self._whisper
+        if model is None:
+            from faster_whisper import WhisperModel
+            from .ears import whisper_source
+            model = self._whisper = WhisperModel(whisper_source(self.cfg["whisper_model"]), device="cpu",
+                                                 compute_type="int8")
+        segments, _ = model.transcribe(str(path), vad_filter=True, beam_size=1)
+        lines = []
+        for seg in segments:
+            if seg.start > max_seconds:
+                break
+            m, s = divmod(int(seg.start), 60)
+            lines.append(f"[{m}:{s:02d}] {seg.text.strip()}")
+        return "\n".join(lines)
+
+    def _what_user_is_doing(self):
+        if not self.cfg.get("notice_active_window", True):
+            return ""
+        from .pc import working_window
+        win = working_window()
+        if not win:
+            return "the user is on the desktop"
+        title, program = win
+        return f"the user is in: {title[:120]}" + (f" ({program})" if program and program not in title else "")
 
     # ---- asking permission
 

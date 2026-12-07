@@ -74,6 +74,8 @@ highlight, glass for windows, glow for lights and screens.
 Shapes: box, sphere, cylinder, cone, capsule (a cylinder with rounded ends), dome (half a sphere, flat side \
 down), wedge (a ramp, tall at the back and low at the front), torus (a ring; size [outer diameter, tube \
 thickness, outer diameter] when it faces up).
+Curves are made from these: a roller-coaster loop or a hoop is a torus facing left (standing upright, \
+[tube, diameter, diameter]); a coaster track is long thin boxes with "tilt" for the hills, on cylinder supports.
 Use real proportions. Use 12 to 40 parts: the shapes that make it recognisable first, then details."""
 
 # Worked examples: they teach the small model the format better than any rules can
@@ -204,6 +206,20 @@ class PartStream:
     def __init__(self):
         self.text, self.pos, self.closed, self.title = "", None, False, None
 
+    @property
+    def plan(self):
+        """The plan as far as it's been written (it comes before the parts)."""
+        m = re.search(r'"plan"\s*:\s*"((?:[^"\\]|\\.)*)', self.text)
+        if not m:
+            return ""
+        raw = m.group(1)
+        if raw.endswith("\\") and not raw.endswith("\\\\"):
+            raw = raw[:-1]   # half an escape: wait for the rest
+        try:
+            return json.loads(f'"{raw}"')
+        except json.JSONDecodeError:
+            return raw
+
     def feed(self, chunk):
         self.text += chunk
         if self.title is None:
@@ -264,8 +280,9 @@ def set_loaded(cfg, model, keep_alive):
         pass
 
 
-def stream_model(cfg, messages, on_part, on_title=None, stop=None):
-    """Ask Ollama for a design; calls on_part(part) as each part is placed. Returns the full spec:
+def stream_model(cfg, messages, on_part, on_title=None, stop=None, on_progress=None):
+    """Ask Ollama for a design; calls on_part(part) as each part is placed, and on_progress({"phase":
+    "loading" / "planning" / "building", "plan": the plan so far}) as it goes. Returns the full spec:
     {"title", "parts": what the window draws, "design": what the AI wrote (for changes later)}."""
     model = hologram_model(cfg)
     body = {"model": model, "messages": messages, "stream": True, "format": SCHEMA,
@@ -281,8 +298,19 @@ def stream_model(cfg, messages, on_part, on_title=None, stop=None):
         if e.code != 404 or model == cfg["llm_model"]:
             raise
         # the hologram model isn't installed: design with the chat model instead
-        return stream_model({**cfg, "hologram_model": ""}, messages, on_part, on_title, stop)
+        return stream_model({**cfg, "hologram_model": ""}, messages, on_part, on_title, stop, on_progress)
     parser, assembler, parts = PartStream(), Assembler(), []
+    shown = {"phase": None, "plan": "", "at": 0.0}
+
+    def progress(phase):
+        plan = parser.plan
+        now = time.time()
+        if phase != shown["phase"] or (plan != shown["plan"] and now - shown["at"] > 0.25):
+            shown.update(phase=phase, plan=plan, at=now)
+            if on_progress:
+                on_progress({"phase": phase, "plan": plan})
+
+    progress("loading")
     with resp:
         for line in resp:
             if stop and stop.is_set():
@@ -292,7 +320,9 @@ def stream_model(cfg, messages, on_part, on_title=None, stop=None):
             msg = json.loads(line)
             if msg.get("error"):
                 raise RuntimeError(msg["error"])
-            for raw in parser.feed(msg.get("message", {}).get("content", "")):
+            new = parser.feed(msg.get("message", {}).get("content", ""))
+            progress("building" if parts or new else "planning")
+            for raw in new:
                 for part in assembler.add(raw):
                     parts.append(part)
                     on_part(part)
@@ -404,7 +434,8 @@ class Holograms:
             if swap:
                 set_loaded(self.cfg, chat, 0)
             spec = stream_model(self.cfg, messages, on_part=self.display.add_part,
-                                on_title=None if title else self.display.set_title, stop=self._stop)
+                                on_title=None if title else self.display.set_title, stop=self._stop,
+                                on_progress=getattr(self.display, "progress", None))
             if not spec["parts"]:
                 raise RuntimeError("the design came back empty")
             self.spec = spec

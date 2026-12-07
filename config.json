@@ -76,6 +76,109 @@
         "tool": "power",
         "action": "sleep"
       }
+    ],
+    "focus": [
+      {
+        "tool": "windows",
+        "action": "minimize_all"
+      },
+      {
+        "tool": "media",
+        "action": "stop"
+      },
+      {
+        "tool": "volume",
+        "action": "set",
+        "level": 20
+      },
+      {
+        "tool": "set_timer",
+        "seconds": 1500,
+        "label": "focus session: time for a break"
+      },
+      {
+        "say": "Focus protocol engaged. Twenty-five minutes on the clock. I'll tell you when to take a break."
+      }
+    ],
+    "good morning": [
+      {
+        "say": "Good morning."
+      },
+      {
+        "tool": "get_weather",
+        "report": true
+      },
+      {
+        "tool": "system_status",
+        "what": "overview",
+        "report": true
+      },
+      {
+        "tool": "read_notes",
+        "report": true
+      }
+    ],
+    "health check": [
+      {
+        "say": "Running a quick health check."
+      },
+      {
+        "tool": "system_status",
+        "what": "overview",
+        "report": true
+      },
+      {
+        "tool": "system_status",
+        "what": "top_cpu",
+        "report": true
+      },
+      {
+        "tool": "system_status",
+        "what": "storage",
+        "report": true
+      }
+    ],
+    "movie night": [
+      {
+        "tool": "windows",
+        "action": "minimize_all"
+      },
+      {
+        "tool": "volume",
+        "action": "set",
+        "level": 60
+      },
+      {
+        "say": "Movie night protocol. Popcorn is your department."
+      }
+    ],
+    "silent running": [
+      {
+        "tool": "media",
+        "action": "stop"
+      },
+      {
+        "tool": "volume",
+        "action": "set",
+        "level": 0
+      },
+      {
+        "say": "Silent running."
+      }
+    ],
+    "back to work": [
+      {
+        "tool": "windows",
+        "action": "restore_all"
+      },
+      {
+        "tool": "volume",
+        "action": "set",
+        "level": 40
+      },
+      {
+        "say": "Welcome back. Everything is where you left it."
+      }
     ]
   }
 }

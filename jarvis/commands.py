@@ -56,6 +56,9 @@ class Commands:
             (r"\b(?:network|internet|connection|wi ?fi) (?:diagnostics|check|test)\b"
              r"|^(?:test|check) (?:my |the )?(?:internet|connection|network|wi ?fi)$", diag("network")),
             (r"^(?:run )?(?:system )?diagnostics$", diag("light")),
+            # "remember that my sister is called Mia": straight into memory (small AIs sometimes only *say* they will)
+            (r"^(?:please )?(?:remember|don't forget|keep in mind)(?: that)? (?!to |when |what |where |how |who |why |if )(.+)$",
+             lambda m: self._remember()),
             # status and the screen
             (r"^(?:system status|status report|(?:run |give me )?(?:a )?(?:system )?status report"
              r"|how(?:'s| is) (?:my |the )?(?:pc|computer|system|laptop)(?: doing)?)$",
@@ -70,6 +73,14 @@ class Commands:
             (r"^(?:engage |activate |initiate |run |start |execute |begin )?(?:the )?(.+?) protocol$",
              lambda m: t.run("run_protocol", {"name": m.group(1)})),
         ]
+
+    def _remember(self):
+        """Keep the user's own words, with their capitals ("my sister is called Mia")."""
+        m = re.search(r"(?:remember|don't forget|keep in mind)(?: that)?[ ,:]+(.+)", self._said, re.I | re.S)
+        said = (m.group(1) if m else self._said).strip().rstrip(".!")
+        kept = [self.toolbox.memory.add(f[:1].upper() + f[1:])  # "X, and that Y" is two things
+                for f in re.split(r",? and that ", said, flags=re.I) if f.strip()]
+        return "Got it, I'll remember that." if any(kept) else "Remember what?"
 
     def _hologram_patterns(self):
         h = lambda action: (lambda m: self.host.hologram("change", action))  # noqa: E731
@@ -90,6 +101,7 @@ class Commands:
         t = normalize(text, self.cfg["name"])
         if not t:
             return None
+        self._said = text
         patterns = self._patterns()
         if self.host.hologram_open():
             patterns = self._hologram_patterns() + patterns

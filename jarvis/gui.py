@@ -520,6 +520,24 @@ class Gui:
 
     def _on_loaded(self):
         self._loaded.set()
+        self._listen_for_drops()
+
+    def _listen_for_drops(self):
+        """pywebview only says where a dropped file is on disk to a drop listener on the Python side,
+        so listen here and tell the page (it waits for this: "attaching files" in index.html)."""
+        try:
+            from webview.dom import DOMEventHandler
+            self.window.dom.document.events.drop += DOMEventHandler(self._on_drop)
+        except Exception as e:  # the page then sends dropped files by their contents (up to 50 MB)
+            self.log(f"  [file] can't get dropped files' locations: {e}")
+
+    def _on_drop(self, event):
+        files = (event.get("dataTransfer") or {}).get("files") or []
+        found = [[f.get("name", ""), f.get("pywebviewFullPath", "")] for f in files if isinstance(f, dict)]
+        try:
+            self.window.run_js(f"window.jarvisDropPaths && window.jarvisDropPaths({json.dumps(found)})")
+        except Exception:
+            pass  # window closing
 
     def _on_closing(self):
         threading.Thread(target=self._close_everything, daemon=True).start()

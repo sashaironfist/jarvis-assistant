@@ -4,19 +4,32 @@ Update this at the end of every session. Newest first.
 
 ## Status right now (end of 2026-12-07)
 
-- All work is on branch `feature/jarvis-upgrades`, pushed, in **PR #5** (open, not merged). `main`
-  does NOT have it yet, nor this file's latest version.
+- Everything is on GitHub `main`: **PR #5** (`feature/jarvis-upgrades`) is merged, with the
+  drag-and-drop fix below. Start new work on a new branch from `main`.
+- The Desktop folder `jarvis-assistant-feature-jarvis-upgrades` began as an unzipped download; it is now
+  a real git checkout (on `main`). Its `.venv`, `models/` and `profile/` stay out of git (.gitignore).
+  Its `profile/` is fresh (no setup zip was imported).
 - Moving to another PC:
-  1. `git clone https://github.com/sashaironfist/jarvis-assistant.git` then
-     `git checkout feature/jarvis-upgrades` (or merge PR #5 first and stay on `main`).
+  1. `git clone https://github.com/sashaironfist/jarvis-assistant.git`
   2. Run `setup.bat` (packages, speech models, chat model; say yes to the hologram model).
   3. Copy the `Jarvis-setup-*.zip` from the old PC's Desktop, then
      `start.bat --import-setup "path\to\Jarvis-setup-....zip"` (settings, voice training, memory).
   4. Open Claude Code in the folder: it reads `CLAUDE.md`, then this file.
-- Next up: try drag-and-drop and the 📎 dialog in the real window; ask about installing `pypdf`
-  (~300 KB, from PyPI) for better PDFs; merge PR #5 when the user says so.
+- Next up: check the 📎 dialog in the real window (drag-and-drop works).
 
-## Latest session, part 2 (2026-12-07): smarter, file uploads, updating section (not committed)
+## Latest session, part 3 (2026-12-07, evening): drag-and-drop fix, pypdf (on `main`)
+
+- **Drag-and-drop was broken for files over 50 MB**: pywebview 6.2.1 only puts `pywebviewFullPath` on the
+  event a *Python-side* drop listener gets, never on the page's own File objects, so every drop went the
+  base64 route. Fix: `Gui._listen_for_drops` / `_on_drop` in `gui.py` tell the page where each file is
+  (`window.jarvisDropPaths`), and the page's drop handler waits up to 2 s for that, then falls back to
+  base64. Tests in `tests/test_ui.py` (`DroppedFiles`). 217 tests pass. Hand-tested in the real window:
+  a small PDF and a 64 MB log dragged from Explorer both attached straight from disk (no base64 copy).
+  The 📎 dialog hasn't been confirmed separately.
+- **pypdf 7.3.0 installed** in `.venv` (user OK'd). Checked: a two-page PDF reads page by page. Still
+  optional, not in `requirements.txt`.
+
+## Latest session, part 2 (2026-12-07): smarter, file uploads, updating section (in PR #5)
 
 Version 0.3.0. 215 tests pass. Checked with the real AI (memory, pictures, Word, a big log, audio, CSV, sarcasm).
 
@@ -39,13 +52,11 @@ Version 0.3.0. 215 tests pass. Checked with the real AI (memory, pictures, Word,
   `index.html` "attaching files"; Bridge `pick_files` / `attach_path` / `attach_data`.
 - **Updating Jarvis**: README section, Settings section "Updating Jarvis" (version, toggle, check,
   Update now, how-to), and `/update [now]`.
-- Not tried in the real app window yet: drag-drop from Explorer (whether pywebview gives
-  `pywebviewFullPath`), the native file dialog, the Smarts settings. pypdf isn't installed (needs
-  the user's OK to download).
+- Not tried in the real app window yet: the native file dialog, the Smarts settings. (Drag-drop from
+  Explorer didn't give `pywebviewFullPath` to the page: fixed in part 3.)
 
-## Latest session, part 1 (2026-12-07): the user's 10-item list, all done, not committed yet
+## Latest session, part 1 (2026-12-07): the user's 10-item list (in PR #5)
 
-Everything is on branch `feature/jarvis-upgrades`, uncommitted (the user hasn't asked to commit).
 190 tests pass. Version bumped to 0.2.0.
 
 1. **Export/import setup**: `export-setup.bat` / `start.bat --export-setup` zips `profile/` (minus
@@ -79,7 +90,6 @@ Everything is on branch `feature/jarvis-upgrades`, uncommitted (the user hasn't 
 
 ## Next
 
-- Ask the user whether to commit and open a PR (they decide).
 - Not tried in the real app yet (only in the browser demo and tests): the update card on a real
   start, the right-click clipboard through pywebview, `/ps`, and `open_terminal`. Worth a quick run.
 - Thin angled hologram parts (bicycles) are still weak; the AI rarely uses `tilt`.
@@ -91,6 +101,7 @@ Everything is on branch `feature/jarvis-upgrades`, uncommitted (the user hasn't 
 - **PR #3** (merged): holograms rebuilt. The AI (`hologram_model`, default `qwen3.5:9b`, falls back to
   `llm_model`) writes a plan, then parts attached to each other; `jarvis/assembly.py` places them and
   repairs common mistakes. Setup offers to download the hologram model.
+- **PR #5** (merged 2026-12-07): the three sessions above (version 0.3.0).
 
 ## Notes for whoever continues
 

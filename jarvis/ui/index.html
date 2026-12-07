@@ -701,8 +701,8 @@ const toBase64 = (file) => new Promise((ok, bad) => {
   const rd = new FileReader();
   rd.onload = () => ok(String(rd.result).split(",")[1] || ""); rd.onerror = () => bad(rd.error); rd.readAsDataURL(file);
 });
-function attachFile(file) {
-  if (file.pywebviewFullPath) return attachWith(file.name, () => api.attach_path(file.pywebviewFullPath));
+function attachFile(file, path) {
+  if (path) return attachWith(file.name, () => api.attach_path(path));  // any size: read straight from disk
   if (file.size > 50 * 1024 * 1024) return attachWith(file.name, async () => ({ error: "Over 50 MB: use the 📎 button for big files." }));
   return attachWith(file.name || "pasted file", async () => api.attach_data(file.name || "pasted.png", await toBase64(file)));
 }
@@ -711,10 +711,23 @@ $("attachBtn").onclick = () => api && attachWith("Choosing…", () => api.pick_f
 });
 addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); document.body.classList.add("dropping"); } });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dropping"); });
+// Files dropped from Explorer: the page can't see where they are on disk, but Python can (gui.py
+// _on_drop), so wait a moment for it to say. Anything it can't place (dragged from a web page, say)
+// is sent by its contents instead.
+let dropWait = null;
+window.jarvisDropPaths = (found) => {
+  const w = dropWait;
+  if (!w) return;
+  dropWait = null; clearTimeout(w.timer);
+  const where = new Map(found.filter(f => f[1]));
+  w.files.forEach(f => attachFile(f, where.get(f.name)));
+};
 addEventListener("drop", (e) => {
   if (!e.dataTransfer.files.length) return;
   e.preventDefault(); document.body.classList.remove("dropping");
-  if (api) [...e.dataTransfer.files].slice(0, 10).forEach(attachFile);
+  if (!api) return;
+  if (dropWait) window.jarvisDropPaths([]);  // a second drop before Python answered the first
+  dropWait = { files: [...e.dataTransfer.files].slice(0, 10), timer: setTimeout(() => window.jarvisDropPaths([]), 2000) };
 });
 addEventListener("paste", (e) => {
   const files = [...(e.clipboardData?.files || [])];

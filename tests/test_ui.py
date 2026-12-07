@@ -45,6 +45,27 @@ class Pages(unittest.TestCase):
         self.assertTrue((UI / "vendor" / "three" / "LICENSE").exists())
 
 
+class DroppedFiles(unittest.TestCase):
+    """Dropped files: Python tells the page where each one is on disk (pywebview only gives that to Python)."""
+
+    def test_python_tells_the_page_where_dropped_files_are(self):
+        sent = []
+        window = type("Window", (), {"run_js": lambda self, js: sent.append(js)})()
+        g = gui.Gui({"name": "Jarvis"})
+        g.window = window
+        g._on_drop({"dataTransfer": {"files": [
+            {"name": "talk.mp4", "pywebviewFullPath": r"C:\Videos\talk.mp4"},
+            {"name": "from-a-web-page.png"}]}})
+        self.assertEqual(len(sent), 1)
+        found = json.loads(re.search(r"jarvisDropPaths\((.*)\)$", sent[0]).group(1))
+        self.assertEqual(found, [["talk.mp4", r"C:\Videos\talk.mp4"], ["from-a-web-page.png", ""]])
+
+    def test_the_page_waits_for_python(self):
+        html = page("index.html")
+        self.assertIn("window.jarvisDropPaths =", html)
+        self.assertNotIn("file.pywebviewFullPath", html)  # never set on the page's own File objects
+
+
 @unittest.skipUnless(shutil.which("node"), "Node.js isn't installed, so the page scripts can't be syntax-checked")
 class Scripts(unittest.TestCase):
     def test_page_scripts_parse(self):

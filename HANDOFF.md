@@ -5,7 +5,8 @@ Update this at the end of every session. Newest first.
 ## Status right now (end of 2026-12-07)
 
 - **PR #5** (`feature/jarvis-upgrades`) is merged into `main`, with the drag-and-drop fix below, and
-  its branch is deleted. The one-line installer (part 4 below) is merged too, branch deleted.
+  its branch is deleted. The one-line installer (part 4) and the helper agents (part 5) are merged
+  too, their branches deleted.
 - Old merged branches `feature/tests` and `feature/better-holograms` are still on GitHub (the user
   asked to delete only `feature/jarvis-upgrades`).
 - The Desktop folder `jarvis-assistant-feature-jarvis-upgrades` began as an unzipped download; it is now
@@ -14,12 +15,47 @@ Update this at the end of every session. Newest first.
 - Moving to another PC:
   1. In PowerShell: `irm https://raw.githubusercontent.com/sashaironfist/jarvis-assistant/main/install.ps1 | iex`
      (installs Git/Python/Ollama if missing, clones to `%USERPROFILE%\Jarvis`, runs setup; say yes
-     to the hologram model). That replaces the old clone + `setup.bat` steps.
+     to the hologram model, and to Hermes at the end if wanted). That replaces the old clone +
+     `setup.bat` steps.
   2. Copy the `Jarvis-setup-*.zip` from the old PC's Desktop, then
      `start.bat --import-setup "path\to\Jarvis-setup-....zip"` (settings, voice training, memory).
-  3. Open Claude Code in the folder: it reads `CLAUDE.md`, then this file.
-- Next up: try the install line on a PC (or a fresh Windows user) without Git/Python/Ollama; check the 📎 dialog in the real
+  3. For the Claude backup: install Claude Code, run `claude` once and sign in.
+  4. Open Claude Code in the folder: it reads `CLAUDE.md`, then this file.
+- Next up: the user signs in to `claude` (expired here), then try a handoff from the real window; try the install line on a PC (or a fresh Windows user) without Git/Python/Ollama; check the 📎 dialog in the real
   window (drag-and-drop works).
+
+## Latest session, part 5 (2026-12-07, late): helper agents, Hermes then Claude
+
+- The user asked: install Hermes Agent the light way, and have Jarvis use it (with gemma), falling back
+  to Claude Code when Hermes can't do a job.
+- **Hermes installed** on this PC with the official `install.ps1 -NonInteractive -SkipBrowser
+  -SkipComputerUse` (no Chromium, no computer-use driver). Lives in `%LOCALAPPDATA%\hermes`.
+- **`gemma4-e4b-64k`**: an Ollama copy of gemma4:e4b with `num_ctx 65536` (Hermes wants 64K).
+- **Jarvis side**: `jarvis/agents.py` (find the programs, `ask_hermes` = `hermes -z`, `ask_claude` =
+  `claude -p --output-format text`, `gave_up` spots "I couldn't..." answers) and the `hand_off` tool in
+  `tools.py`: asks, runs Hermes (15 min max), and if it fails or gives up, asks again before Claude
+  (10 min max; the question says the job goes to Anthropic). Settings `helper_agent`, `hermes_model`,
+  `claude_fallback`. README section "Helper agents (optional)". `tests/test_agents.py`. 230 tests pass.
+- Hermes v0.23.6 is set up with `hermes config set model.provider custom` / `model.base_url
+  http://localhost:11434/v1` / `model.default gemma4-e4b-64k` (the README's steps, checked). Its
+  telemetry is off by default.
+- **Real tests on this laptop:** a one-line sum took 4 min 21 s cold (Hermes's long system prompt on
+  CPU), then 22 s warm. Through `hand_off`, "count the .py files in jarvis\ and name the 3 biggest" took
+  5 min 49 s: the 3 biggest were right, but it said 10 files (there are 23) and reported success, so
+  the Claude fallback can't catch confidently wrong answers, only failures and "I couldn't".
+- The Claude step was tried directly: the `claude` CLI here (npm, `%APPDATA%\npm`) has an expired
+  login (401). The user must run `claude` once and sign in; Jarvis reported the error cleanly.
+- **qwen3-coder tried as Hermes's brain** (`qwen3-coder-64k`, 25 GB loaded): same job took 14 min 58 s
+  (2 s under the limit), right count but wrong third file. Not worth it on this CPU; Hermes is back on
+  `gemma4-e4b-64k` (the `qwen3-coder-64k` copy is still in Ollama, costing no extra disk).
+- Hermes settings now also: `auxiliary.vision` = main / `gemma4-e4b-64k` (pictures stay local),
+  `auxiliary.title_generation.enabled` = false (one less AI call per job). Only one big model fits
+  in 31 GB at a time, so no other side models were connected. Hermes's own Claude option needs a paid
+  Anthropic API key, so the Claude backup stays in Jarvis (`claude -p`).
+- **`setup-hermes.ps1`** does all of the above on any PC (install light, 64K copy of `llm_model`,
+  config); re-runnable. `install.ps1` offers it at the end (default no). README: "Helper agents"
+  uses it, with real timings; "Move Jarvis to another PC" is now the full recipe. 231 tests pass.
+- Not done: trying it by voice/chat in the real window; the user's sign-in to Claude Code.
 
 ## Latest session, part 4 (2026-12-07, night): one-line installer
 

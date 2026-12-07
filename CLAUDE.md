@@ -33,6 +33,9 @@ pywebview app (`jarvis/gui.py` + `jarvis/ui/index.html`); holograms open in `jar
   view them in `holo.html` with `showSpec(spec)`; delete any sample JSON before committing.
 - Installing: `install.ps1` (the README's one-line `irm ... | iex` install; never `exit` in it) then
   `setup.ps1` (packages, models, shortcut). Keep the README's install line and the script in step.
+- Helper agents: `agents.py` + the `hand_off` tool: Hermes Agent (`hermes -z`, local) first, then
+  Claude Code (`claude -p`, online, always asks). Tests never start either program.
+  `setup-hermes.ps1` installs and configures Hermes (optional; `install.ps1` offers it).
 - Other modules: `updates.py` (GitHub update check), `backup.py` (export/import `profile/`),
   `slash.py` (/commands; every one must be in the README), `tools.py` (what the AI can do,
   including `run_command` / `open_terminal`). Tests never touch the network or run real commands.

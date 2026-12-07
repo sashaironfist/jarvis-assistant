@@ -74,6 +74,7 @@ It does everything below for you:
 - Installs anything missing: **Git**, **Python 3.12** and **Ollama**. It asks first, and uses Windows' own app installer (winget), so they come from their official publishers.
 - Downloads Jarvis into your user folder as **`Jarvis`** (for example `C:\Users\you\Jarvis`), with git so updates are one click.
 - Runs the normal setup: Python packages, speech models, the AI models (it asks before the big hologram model), and a desktop shortcut if you want one.
+- At the end, offers the optional [Hermes helper agent](#helper-agents-optional) (say no if unsure; you can add it later).
 
 Then open Jarvis from the **J.A.R.V.I.S.** desktop shortcut, or `start.bat` in the Jarvis folder. Pasting the line again later updates Jarvis and fetches anything missing.
 
@@ -224,6 +225,27 @@ For jobs no other tool covers, Jarvis uses PowerShell:
 - **Type it yourself**: `/ps Get-Printer` runs your own command and shows the output. Commands that change things still ask first.
 - **Open a window**: "open a terminal in Documents", or `/ps` alone, opens a real PowerShell window you can type in, for long or interactive jobs. If Jarvis wants to start a command in it, it asks first.
 
+## Helper agents (optional)
+
+For long jobs that take many steps ("research the best budget laptops and write me a comparison", "go through the PDFs in Downloads\Invoices and total them by month"), Jarvis can hand the work to a helper agent and read you its answer:
+
+1. **[Hermes Agent](https://hermesagent.com)** (free, by Nous Research) goes first. It runs on your PC with your local AI, so nothing leaves your computer.
+2. If Hermes can't do it, Jarvis offers **[Claude Code](https://claude.com/claude-code)** instead. Claude is much more capable, but it runs online (the job is sent to Anthropic) and needs a Claude account, so Jarvis **always** asks first.
+
+Jarvis asks before handing anything off, and a job can take several minutes (up to 15 for Hermes, 10 for Claude). Neither is needed for anything else Jarvis does.
+
+**Setting up Hermes**: the [quick install](#quick-install-one-line) offers it at the end. Or, in the Jarvis folder, run:
+
+```powershell
+.\setup-hermes.ps1
+```
+
+It installs Hermes the light way (about 1 GB; its own Python and tools, kept apart from Jarvis; no web browser and no "control the mouse and keyboard" parts), makes a long-memory copy of the chat model (Hermes needs 64,000 tokens; nothing is downloaded), and points Hermes at your local Ollama, for pictures too. Run it again any time to repair the setup.
+
+**What to expect on a laptop without a graphics card** (tested on a Ryzen 7, 32 GB): the first job after a while takes about 2 to 4 minutes before anything happens, later quick questions about 20 seconds, and a real job (like counting and comparing files) about 6 minutes. Small models sometimes get part of a job wrong while saying they finished; Jarvis can only switch to Claude when Hermes fails or says it couldn't, so check answers that matter. A bigger coding model (qwen3-coder) was tested too: no more accurate here, and 2.5 times slower.
+
+Small models are slow and sometimes stumble at long jobs, which is when Claude helps. To use Claude, install [Claude Code](https://claude.com/claude-code) and sign in once. Turn either off in `config.json`: `helper_agent` (Hermes and Claude) and `claude_fallback` (only Claude).
+
 ## Updating Jarvis
 
 Jarvis checks GitHub for a newer version each time you open it, and shows a card when there is one. Nothing about you is sent: it only downloads the version number and the date of the newest change.
@@ -242,12 +264,16 @@ Either way, **your `profile` folder is kept**: settings, voice training, your wo
 
 The code and AI models are the same on every PC (setup downloads them), but **your setup** (settings, voice training, your words and fixes, your icon) lives in the `profile` folder. To take it with you:
 
-1. On this PC, double-click **`export-setup.bat`**. It makes `Jarvis-setup-<date>.zip` on your desktop (the diagnostics logs are left out).
-2. On the new PC, install Jarvis as usual (see [Setup](#setup)), then run:
+1. On this PC, double-click **`export-setup.bat`**. It makes `Jarvis-setup-<date>.zip` on your desktop (the diagnostics logs are left out). Copy it to the new PC (USB stick, OneDrive...).
+2. On the new PC, open PowerShell and paste the [quick install](#quick-install-one-line) line. It installs Git, Python and Ollama if needed, Jarvis and its models, and (say yes at the end) the Hermes helper agent.
+3. In the new Jarvis folder, bring your setup back:
    ```powershell
+   cd "$HOME\Jarvis"
    .\start.bat --import-setup "C:\path\to\Jarvis-setup-<date>.zip"
    ```
    Any profile already there is kept as `profile-before-import-<date>`, not deleted.
+4. Optional, for the Claude backup: install [Claude Code](https://claude.com/claude-code), run `claude` once and sign in.
+5. Open Jarvis from the desktop shortcut.
 
 The zip holds your voice profile, so keep it private. Mic tuning depends on the microphone, so run voice training again if the new PC's mic is different. If you downloaded extra voices (`--download-voices`), download them again on the new PC.
 
@@ -323,6 +349,9 @@ Most of these are also in the window's Settings, which is easier.
 | `home_city` | Your city for the weather. Empty means wttr.in guesses from your connection |
 | `search_url` | Search engine, with `{}` where the query goes |
 | `confirm_commands` | `true` (default): ask before running commands. Risky ones (shutting down, deleting, force-quitting) always ask |
+| `helper_agent` | `true` (default): hand long, many-step jobs to Hermes Agent if it's installed (see [Helper agents](#helper-agents-optional)). Always asks first |
+| `hermes_model` | The model Hermes uses, e.g. `gemma4-e4b-64k`. Empty (default): Hermes's own setting |
+| `claude_fallback` | `true` (default): if Hermes can't do a job, offer Claude Code. It runs online, so it always asks first |
 | `hologram_momentum` | How far a flicked hologram keeps spinning: `0` stops when you let go, `0.7` is the default, `1` coasts longest (Settings goes up to 1.5) |
 | `effort` | How much thought goes into answers: `quick`, `normal` (default) or `thorough`. Also in the right-click menu |
 | `update_notice` | `true` (default): say so when a newer Jarvis is on GitHub, each time the window opens (see [Updating Jarvis](#updating-jarvis)) |

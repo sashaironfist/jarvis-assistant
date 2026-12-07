@@ -95,6 +95,17 @@ function Install-Jarvis {
 
     # The rest (Python packages, speech and AI models, desktop shortcut) is the normal setup
     powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $folder "setup.ps1")
+    if ($LASTEXITCODE -ne 0) { return }
+
+    # Optional extra: the Hermes helper agent for long jobs (see "Helper agents" in the README)
+    Write-Host ""
+    Write-Host "Optional: Hermes Agent, a helper for long, many-step jobs (about 1 GB more; slow on laptops)."
+    $answer = Read-Host "Set it up too? (y/N)"
+    if ($answer -match '^\s*y') {
+        powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $folder "setup-hermes.ps1")
+    } else {
+        Write-Host "Skipped. Add it any time: run setup-hermes.ps1 in the Jarvis folder."
+    }
 }
 
 Install-Jarvis

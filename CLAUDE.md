@@ -31,6 +31,8 @@ pywebview app (`jarvis/gui.py` + `jarvis/ui/index.html`); holograms open in `jar
   "attached to X at side Y" into positions, plus repairs for common small-model mistakes). To try
   designs without the app, generate with `stream_model(cfg, design_prompt("a thing"), print)` and
   view them in `holo.html` with `showSpec(spec)`; delete any sample JSON before committing.
+- Installing: `install.ps1` (the README's one-line `irm ... | iex` install; never `exit` in it) then
+  `setup.ps1` (packages, models, shortcut). Keep the README's install line and the script in step.
 - Other modules: `updates.py` (GitHub update check), `backup.py` (export/import `profile/`),
   `slash.py` (/commands; every one must be in the README), `tools.py` (what the AI can do,
   including `run_command` / `open_terminal`). Tests never touch the network or run real commands.

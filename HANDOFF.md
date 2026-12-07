@@ -4,18 +4,38 @@ Update this at the end of every session. Newest first.
 
 ## Status right now (end of 2026-12-07)
 
-- Everything is on GitHub `main`: **PR #5** (`feature/jarvis-upgrades`) is merged, with the
-  drag-and-drop fix below. Start new work on a new branch from `main`.
+- **PR #5** (`feature/jarvis-upgrades`) is merged into `main`, with the drag-and-drop fix below, and
+  its branch is deleted. Newest work: branch `feature/one-line-install` (part 4 below).
+- Old merged branches `feature/tests` and `feature/better-holograms` are still on GitHub (the user
+  asked to delete only `feature/jarvis-upgrades`).
 - The Desktop folder `jarvis-assistant-feature-jarvis-upgrades` began as an unzipped download; it is now
-  a real git checkout (on `main`). Its `.venv`, `models/` and `profile/` stay out of git (.gitignore).
+  a real git checkout. Its `.venv`, `models/` and `profile/` stay out of git (.gitignore).
   Its `profile/` is fresh (no setup zip was imported).
 - Moving to another PC:
-  1. `git clone https://github.com/sashaironfist/jarvis-assistant.git`
-  2. Run `setup.bat` (packages, speech models, chat model; say yes to the hologram model).
-  3. Copy the `Jarvis-setup-*.zip` from the old PC's Desktop, then
+  1. In PowerShell: `irm https://raw.githubusercontent.com/sashaironfist/jarvis-assistant/main/install.ps1 | iex`
+     (installs Git/Python/Ollama if missing, clones to `%USERPROFILE%\Jarvis`, runs setup; say yes
+     to the hologram model). That replaces the old clone + `setup.bat` steps.
+  2. Copy the `Jarvis-setup-*.zip` from the old PC's Desktop, then
      `start.bat --import-setup "path\to\Jarvis-setup-....zip"` (settings, voice training, memory).
-  4. Open Claude Code in the folder: it reads `CLAUDE.md`, then this file.
-- Next up: check the 📎 dialog in the real window (drag-and-drop works).
+  3. Open Claude Code in the folder: it reads `CLAUDE.md`, then this file.
+- Next up: merge `feature/one-line-install` when the user says so, then try the install line from
+  GitHub on a PC (or a fresh Windows user) without Git/Python/Ollama; check the 📎 dialog in the real
+  window (drag-and-drop works).
+
+## Latest session, part 4 (2026-12-07, night): one-line installer
+
+- **`install.ps1`** at the repo root, run with `irm .../main/install.ps1 | iex`. It asks, then installs
+  missing Git / Python 3.12 / Ollama with winget (ids `Git.Git`, `Python.Python.3.12`,
+  `Ollama.Ollama`), clones (depth 1) into `$HOME\Jarvis` or `$env:JARVIS_DIR`, or `git pull`s an
+  existing copy, waits for Ollama, then runs `setup.ps1`. It runs inside the user's own window, so it
+  must never use `exit` (it `return`s from `Install-Jarvis`; a test checks this).
+  `$env:JARVIS_SKIP_SETUP = "1"` stops after the download (used for testing).
+- README "Setup" now starts with "Quick install (one line)"; the old steps are "Install by hand".
+  `tests/test_install.py`: README and script agree, no `exit`, both .ps1 files parse. 220 tests pass.
+- Tested: fresh download, second run updates, refuses a folder that isn't Jarvis. **Not tested:** the
+  winget path (this PC already has Git, Python and Ollama), and the line from GitHub itself (works
+  only once the file is on `main`).
+- npm was considered and rejected: Jarvis is Python, not JavaScript.
 
 ## Latest session, part 3 (2026-12-07, evening): drag-and-drop fix, pypdf (on `main`)
 

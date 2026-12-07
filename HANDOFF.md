@@ -5,7 +5,7 @@ Update this at the end of every session. Newest first.
 ## Status right now (end of 2026-12-07)
 
 - **PR #5** (`feature/jarvis-upgrades`) is merged into `main`, with the drag-and-drop fix below, and
-  its branch is deleted. Newest work: branch `feature/one-line-install` (part 4 below).
+  its branch is deleted. The one-line installer (part 4 below) is merged too, branch deleted.
 - Old merged branches `feature/tests` and `feature/better-holograms` are still on GitHub (the user
   asked to delete only `feature/jarvis-upgrades`).
 - The Desktop folder `jarvis-assistant-feature-jarvis-upgrades` began as an unzipped download; it is now
@@ -18,8 +18,7 @@ Update this at the end of every session. Newest first.
   2. Copy the `Jarvis-setup-*.zip` from the old PC's Desktop, then
      `start.bat --import-setup "path\to\Jarvis-setup-....zip"` (settings, voice training, memory).
   3. Open Claude Code in the folder: it reads `CLAUDE.md`, then this file.
-- Next up: merge `feature/one-line-install` when the user says so, then try the install line from
-  GitHub on a PC (or a fresh Windows user) without Git/Python/Ollama; check the 📎 dialog in the real
+- Next up: try the install line on a PC (or a fresh Windows user) without Git/Python/Ollama; check the 📎 dialog in the real
   window (drag-and-drop works).
 
 ## Latest session, part 4 (2026-12-07, night): one-line installer
@@ -33,8 +32,8 @@ Update this at the end of every session. Newest first.
 - README "Setup" now starts with "Quick install (one line)"; the old steps are "Install by hand".
   `tests/test_install.py`: README and script agree, no `exit`, both .ps1 files parse. 220 tests pass.
 - Tested: fresh download, second run updates, refuses a folder that isn't Jarvis. **Not tested:** the
-  winget path (this PC already has Git, Python and Ollama), and the line from GitHub itself (works
-  only once the file is on `main`).
+  winget path (this PC already has Git, Python and Ollama). The line from GitHub itself works
+  (checked after merging, with setup skipped).
 - npm was considered and rejected: Jarvis is Python, not JavaScript.
 
 ## Latest session, part 3 (2026-12-07, evening): drag-and-drop fix, pypdf (on `main`)

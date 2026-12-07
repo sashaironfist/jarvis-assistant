@@ -56,6 +56,9 @@ DEFAULTS = {
     "notes_file": "notes.txt",
     "confirm_commands": True,       # ask before running any command (deleting, shutting down etc. always ask)
     "hologram_momentum": 0.7,       # how far a flicked hologram keeps spinning (0 = stops at once, 1 = long coast)
+    "helper_agent": True,           # hand long, many-step jobs to Hermes Agent, if it's installed (asks first)
+    "hermes_model": "",             # the model Hermes uses; empty = Hermes's own setting
+    "claude_fallback": True,        # if Hermes can't do a job, offer Claude Code (online; always asks first)
 
     # Protocols: say "<name> protocol". Each step is a tool and its settings, or {"say": "..."}.
     "protocols": {

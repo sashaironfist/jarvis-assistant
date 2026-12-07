@@ -2,6 +2,20 @@
 
 Update this at the end of every session. Newest first.
 
+## Status right now (end of 2026-12-07)
+
+- All work is on branch `feature/jarvis-upgrades`, pushed, in **PR #5** (open, not merged). `main`
+  does NOT have it yet, nor this file's latest version.
+- Moving to another PC:
+  1. `git clone https://github.com/sashaironfist/jarvis-assistant.git` then
+     `git checkout feature/jarvis-upgrades` (or merge PR #5 first and stay on `main`).
+  2. Run `setup.bat` (packages, speech models, chat model; say yes to the hologram model).
+  3. Copy the `Jarvis-setup-*.zip` from the old PC's Desktop, then
+     `start.bat --import-setup "path\to\Jarvis-setup-....zip"` (settings, voice training, memory).
+  4. Open Claude Code in the folder: it reads `CLAUDE.md`, then this file.
+- Next up: try drag-and-drop and the 📎 dialog in the real window; ask about installing `pypdf`
+  (~300 KB, from PyPI) for better PDFs; merge PR #5 when the user says so.
+
 ## Latest session, part 2 (2026-12-07): smarter, file uploads, updating section (not committed)
 
 Version 0.3.0. 215 tests pass. Checked with the real AI (memory, pictures, Word, a big log, audio, CSV, sarcasm).

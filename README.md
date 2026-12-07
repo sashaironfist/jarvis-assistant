@@ -61,9 +61,29 @@ No graphics card needed. On a laptop CPU (tested on a Ryzen 7 8845HS), replies t
 
 ## Setup
 
-1. Download this project somewhere with a short path, like `Documents\Jarvis`. Either click the green **Code** button → **Download ZIP** and unzip it, or run:
+### Quick install (one line)
+
+Open **PowerShell** (Start menu → type *PowerShell*), paste this line and press Enter:
+
+```powershell
+irm https://raw.githubusercontent.com/sashaironfist/jarvis-assistant/main/install.ps1 | iex
+```
+
+It does everything below for you:
+
+- Installs anything missing: **Git**, **Python 3.12** and **Ollama**. It asks first, and uses Windows' own app installer (winget), so they come from their official publishers.
+- Downloads Jarvis into your user folder as **`Jarvis`** (for example `C:\Users\you\Jarvis`), with git so updates are one click.
+- Runs the normal setup: Python packages, speech models, the AI models (it asks before the big hologram model), and a desktop shortcut if you want one.
+
+Then open Jarvis from the **J.A.R.V.I.S.** desktop shortcut, or `start.bat` in the Jarvis folder. Pasting the line again later updates Jarvis and fetches anything missing.
+
+Want it in another folder? Run `$env:JARVIS_DIR = "D:\Jarvis"` first, then the install line.
+
+### Install by hand
+
+1. Download this project somewhere with a short path, like `C:\Jarvis`. Either click the green **Code** button → **Download ZIP** and unzip it, or run:
    ```powershell
-   git clone https://github.com/sashaironfist/jarvis-assistant.git "$HOME\Documents\Jarvis"
+   git clone https://github.com/sashaironfist/jarvis-assistant.git "$HOME\Jarvis"
    ```
 2. Install [Ollama](https://ollama.com) if you don't have it.
 3. Double-click **`setup.bat`**. It installs the Python packages (about 200 MB), downloads the speech models (about 200 MB), and downloads the AI models you don't have yet: the chat model (about 7 GB) and, if you say yes, the hologram model (about 6.6 GB). Run it again any time to fetch anything that's missing.
@@ -208,7 +228,7 @@ For jobs no other tool covers, Jarvis uses PowerShell:
 
 Jarvis checks GitHub for a newer version each time you open it, and shows a card when there is one. Nothing about you is sent: it only downloads the version number and the date of the newest change.
 
-- **If you downloaded Jarvis with `git clone`** (setup step 1), click **Update now** on the card, or in Settings → *Updating Jarvis* → **Check for updates now**, or type `/update`. Jarvis downloads the new version with git. Then run **`setup.bat`** once (for any new packages or models) and restart Jarvis. You can also do it by hand:
+- **If you used the quick install, or `git clone`**, click **Update now** on the card, or in Settings → *Updating Jarvis* → **Check for updates now**, or type `/update`. Jarvis downloads the new version with git. Then run **`setup.bat`** once (for any new packages or models) and restart Jarvis. You can also do it by hand:
   ```powershell
   git pull
   .\setup.bat

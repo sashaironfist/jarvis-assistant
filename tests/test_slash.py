@@ -200,6 +200,36 @@ class Settings(AssistantTestCase):
         self.assertEqual(self.a.slash.handle("/confirm maybe").text, "Say on or off, like /confirm on.")
         self.assertFalse(self.a.cfg["confirm_commands"])
 
+    def test_memory(self):
+        from jarvis.memory import Memory
+        with tempfile.TemporaryDirectory() as tmp:
+            self.a.toolbox.memory = Memory(Path(tmp) / "memory.json")
+            self.assertIn("don't remember anything", self.a.slash.handle("/memory").text)
+            self.a.toolbox.memory.add("The user likes jazz")
+            r = self.a.slash.handle("/memory")
+            self.assertEqual(r.sections[0]["items"][0][0], "The user likes jazz")
+            self.assertEqual(self.a.slash.handle("/memory forget jazz").text, "Forgotten: The user likes jazz.")
+
+    def test_update(self):
+        from jarvis import updates
+        info = {"available": True, "current": "0.3.0", "latest": "0.4.0", "summary": "Faster", "can_install": True,
+                "page": "https://github.com/x"}
+        with mock.patch.object(updates, "check", return_value=info):
+            self.assertIn("Type /update now", self.a.slash.handle("/update").text)
+        with mock.patch.object(updates, "check", return_value=dict(info, available=False)):
+            self.assertEqual(self.a.slash.handle("/update").text, "You have the newest version (0.3.0).")
+        with mock.patch.object(updates, "install", return_value=(True, "Updated.")) as install:
+            self.assertEqual(self.a.slash.handle("/update now").text, "Updated.")
+            install.assert_called_once()
+
+    def test_effort(self):
+        self.assertIn("Effort is normal", self.a.slash.handle("/effort").text)
+        self.assertTrue(self.a.slash.handle("/effort thorough").text.startswith("Thorough answers"))
+        self.assertEqual(self.a.cfg["effort"], "thorough")
+        self.assertIn({"effort": "thorough"}, self.events_of("settings"))
+        self.assertIn("Pick quick, normal or thorough", self.a.slash.handle("/effort max").text)
+        self.assertEqual(self.a.cfg["effort"], "thorough")
+
     def test_speech_models(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("small.en", "tiny.en", "half-downloaded"):

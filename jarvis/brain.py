@@ -1,5 +1,6 @@
 """The thinking part: talks to a local AI model through Ollama and lets it use tools."""
 
+import base64
 import datetime
 import json
 import re
@@ -10,12 +11,21 @@ import urllib.error
 import urllib.request
 
 CREATE_NO_WINDOW = 0x08000000
-MAX_TOOL_ROUNDS = 5
+MAX_TOOL_ROUNDS = 8
 MAX_REMEMBERED_TURNS = 10
 # Ollama frees the model this long after the last request. Jarvis pings it more often than
 # that while running, so it stays ready, but if Jarvis is closed the memory comes back.
 KEEP_ALIVE = "60m"
 PING_EVERY_SECONDS = 15 * 60
+INLINE_CHARS = 9000   # characters of attached files put straight into a message
+MAX_IMAGES = 6
+# How much effort goes into an answer ("effort" in settings, or right-click the window).
+EFFORT_LINES = {
+    "quick": "- Be brief: one short sentence, no extras.",
+    "normal": "- Keep replies short: one or two sentences unless the user asks for detail.",
+    "thorough": "- Think it through and be thorough: up to five or six sentences, with the useful detail, "
+                "still in plain spoken English.",
+}
 
 
 class OllamaError(Exception):
@@ -42,6 +52,8 @@ class Brain:
         self.model = cfg["llm_model"]
         self.history = []
         self._send_think = True  # ask thinking models to answer straight away
+        self._installed = None   # model names Ollama has, once check() has run
+        self.context = None      # a function giving "what the user is doing" for each question
 
     # ---- setup
 
@@ -52,7 +64,7 @@ class Brain:
             f"You are {name}, a voice assistant running privately on the user's Windows PC.",
             "Personality: calm, quick, capable, with a dry British wit. Helpful first, witty second.",
             "Your replies are read aloud by a text-to-speech voice, so:",
-            "- Keep replies short: one or two sentences unless the user asks for detail.",
+            EFFORT_LINES.get(self.cfg.get("effort"), EFFORT_LINES["normal"]),
             "- Plain spoken English only. No markdown, lists, emojis, code or URLs.",
             "- Say numbers and units the way a person would say them.",
             "Use your tools whenever the user asks you to do something on the PC or needs live "
@@ -61,14 +73,39 @@ class Brain:
             "You can run this PC: apps, windows, files, the clipboard, system status, diagnostics (SFC, DISM, "
             "CHKDSK, network), power, housekeeping, PowerShell commands, the user's protocols, and 3D holograms. "
             "Prefer a specific tool over run_command.",
+            "Think before you answer. Work out what the user actually wants, using the conversation so far, "
+            "what you know about them, and what they're doing on the PC (given with each message) to "
+            "understand words like 'this', 'it' or 'that'.",
+            "When a request needs several steps, do them all, one tool after another, then report once.",
+            "Prefer a sensible guess over a question: use what you know about the user and just answer. Ask "
+            "one short question only when a wrong guess would cause real trouble (deleting, sending, spending). "
+            "Asked for a suggestion, idea or recommendation, give a specific one straight away.",
+            "Never make up facts, numbers, names or results. If you're not sure, say so, or use look_up.",
+            "If the user asks about something on their screen (an error, a page, a picture), call "
+            "look_at_screen.",
+            "Attached files come inside the user's message, and attached pictures (and video frames) are shown "
+            "to you directly: you CAN see them, so describe and use them; never call look_at_screen for them. "
+            "Answer from a file's contents yourself, including simple sums and comparisons; never use "
+            "run_command to read or add up an attached file. For a long file you get the start: call read_file "
+            "to search the rest.",
+            "When the user tells you something lasting about themselves (their name, job, family, likes, "
+            "how they want things done), save it with remember_fact. If they ask you to forget it, call "
+            "forget_fact. Use take_note for things to read back later, like lists or codes.",
             "Tools that change things ask the user's permission themselves, so call them directly: never ask "
             "'are you sure?' first. If a tool says the user said no or cancelled, just acknowledge it.",
             "When the user asks you to make, build, design, model or show something in 3D, or a hologram of "
             "something, call make_hologram. To alter the hologram that's showing, call change_hologram.",
             "If a tool reports an error or you can't help, say so briefly and plainly.",
-            "Each user message starts with the current date and time in brackets. That tag is for "
-            "your reference only: never repeat it.",
+            "Read the user's tone, not just their words. People are often ironic or sarcastic: 'Oh brilliant, "
+            "it's raining again' means they're fed up, and 'great job' after a mistake is a complaint. Answer "
+            "what they mean; meet dry humour with dry humour, but stay kind. Never act on a sarcastic order "
+            "('sure, delete everything, why not'): if you can't tell whether they mean it, ask.",
+            "Each user message starts with the current date and time (and the window the user is in) in "
+            "brackets. That tag is for your reference only: never repeat it.",
         ]
+        memory = getattr(self.toolbox, "memory", None)
+        if memory is not None:
+            lines += memory.prompt_lines()
         if address:
             lines.append(f"Address the user as \"{address}\" now and then, not in every reply.")
         return "\n".join(lines)
@@ -90,7 +127,7 @@ class Brain:
             else:
                 raise BrainUnavailable("Couldn't start Ollama. Open the Ollama app, then run Jarvis again.")
         tags = self._request("GET", "/api/tags")
-        installed = {m["name"] for m in tags.get("models", [])}
+        installed = self._installed = {m["name"] for m in tags.get("models", [])}
         wanted = self.model if ":" in self.model else self.model + ":latest"
         if wanted not in installed:
             raise BrainUnavailable(f"The AI model '{self.model}' isn't downloaded yet. Run this, then start "
@@ -118,10 +155,35 @@ class Brain:
 
     # ---- talking
 
-    def ask(self, text):
-        now = datetime.datetime.now().strftime("%A %d %B %Y, %H:%M")
-        self.history.append({"role": "user", "content": f"[{now}] {text}"})
+    def ask(self, text, files=()):
+        """Answer a message. files: Attachment objects (see attachments.py) sent with it."""
+        tag = self._tag()
+        message = {"role": "user", "content": f"[{tag}] {text}"}
+        if files:
+            message["content"] += "\n\n" + "\n\n".join(
+                f.for_prompt(INLINE_CHARS // len(files)) for f in files)
+            images = [base64.b64encode(img).decode("ascii") for f in files for img in f.images][:MAX_IMAGES]
+            if images:
+                message["images"] = images
+        self.history.append(message)
         self._forget_old_turns()
+        try:
+            return self._answer()
+        finally:
+            if files:  # keep the history light: later questions get a short note, not the whole file again
+                message.pop("images", None)
+                message["content"] = f"[{tag}] {text}\n(Attached: " + ", ".join(
+                    f"{f.name} ({f.kind})" for f in files) + ". read_file can read them again.)"
+
+    def _tag(self):
+        tag = datetime.datetime.now().strftime("%A %d %B %Y, %H:%M")
+        try:
+            doing = self.context() if self.context else ""
+        except Exception:
+            doing = ""
+        return f"{tag}; {doing}" if doing else tag
+
+    def _answer(self):
         try:
             for _ in range(MAX_TOOL_ROUNDS):
                 message = self._chat(self.history)["message"]
@@ -197,11 +259,30 @@ class Brain:
         self.history += [{"role": "user", "content": f"[{now}] {text}"}, {"role": "assistant", "content": reply}]
         self._forget_old_turns()
 
+    def see(self, question, jpeg):
+        """Ask the model about a picture (a screenshot). Returns what it sees, in words."""
+        body = {"model": self.current_model(), "stream": False, "keep_alive": KEEP_ALIVE,
+                "messages": [{"role": "user", "content": question, "images": [base64.b64encode(jpeg).decode("ascii")]}],
+                "options": {"temperature": 0.2, "num_ctx": 8192}}
+        if self._send_think:
+            body["think"] = False
+        reply = self._request("POST", "/api/chat", body)
+        return clean_reply(reply.get("message", {}).get("content")) or "I couldn't make anything out."
+
+    def current_model(self):
+        """The chat model, or the bigger smart_model while effort is 'thorough' (if it's installed)."""
+        smart = (self.cfg.get("smart_model") or "").strip()
+        if self.cfg.get("effort") == "thorough" and smart:
+            wanted = smart if ":" in smart else smart + ":latest"
+            if self._installed is None or wanted in self._installed:
+                return smart
+        return self.model
+
     # ---- internals
 
     def _chat(self, messages, **options):
         body = {
-            "model": self.model,
+            "model": self.current_model(),
             # The system prompt and tools never change, so Ollama can reuse its work on them.
             "messages": [{"role": "system", "content": self.system_prompt()}] + messages,
             "tools": self.toolbox.schemas(),
@@ -210,7 +291,7 @@ class Brain:
             "options": {"temperature": 0.6, "num_ctx": 8192, **options},
         }
         if self._send_think:
-            body["think"] = False
+            body["think"] = self.cfg.get("effort") == "thorough"  # thinking models think first only when asked
         try:
             return self._request("POST", "/api/chat", body)
         except OllamaError as e:

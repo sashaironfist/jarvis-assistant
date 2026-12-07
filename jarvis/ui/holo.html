@@ -56,6 +56,35 @@
   #toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); padding: 7px 14px; border: 1px solid var(--line);
     border-radius: 10px; background: rgba(4,14,22,.9); font-size: 12px; opacity: 0; transition: opacity .25s; pointer-events: none; }
   #toast.show { opacity: 1; }
+  /* the build log: what the designer is doing while a hologram is made */
+  #build { position: fixed; top: 112px; left: 24px; width: min(300px, 34vw); padding: 12px 14px 10px; pointer-events: none;
+    border: 1px solid var(--line); border-radius: 12px; background: rgba(4,14,22,.62); backdrop-filter: blur(6px);
+    opacity: 0; transform: translateX(-14px); transition: opacity .45s, transform .45s; }
+  #build.on { opacity: 1; transform: none; }
+  #build .k { display: flex; justify-content: space-between; }
+  #elapsed { color: #ecfbff; font-variant-numeric: tabular-nums; }
+  #steps { list-style: none; margin: 10px 0 8px; padding: 0; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+  #steps li { position: relative; padding: 2px 0 2px 18px; color: rgba(160,210,230,.38); transition: color .3s; }
+  #steps li::before { content: ""; position: absolute; left: 2px; top: 7px; width: 7px; height: 7px; border-radius: 50%;
+    border: 1px solid currentColor; transition: background .3s, box-shadow .3s; }
+  #steps li.now { color: var(--c); }
+  #steps li.now::before { background: var(--c); box-shadow: 0 0 10px var(--c); animation: blink 1s infinite; }
+  #steps li.done { color: var(--dim); }
+  #steps li.done::before { background: var(--dim); }
+  #meter { height: 3px; border-radius: 3px; background: rgba(63,216,255,.12); overflow: hidden; }
+  #meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, transparent, var(--c));
+    box-shadow: 0 0 10px var(--c); transition: width .6s ease; }
+  #build.working #meter i { background: linear-gradient(90deg, rgba(63,216,255,.35), var(--c), rgba(63,216,255,.35));
+    background-size: 200% 100%; animation: sweep 1.4s linear infinite; }
+  @keyframes sweep { to { background-position: -200% 0; } }
+  #plan { margin-top: 9px; font-size: 12px; line-height: 1.45; color: #cfefff; text-transform: none; letter-spacing: 0;
+    max-height: 7.4em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; }
+  #plan:empty { display: none; }
+  #plan.typing::after { content: "▍"; color: var(--c); animation: blink .8s steps(2) infinite; }
+  #log { margin-top: 8px; font-size: 11px; letter-spacing: .06em; text-transform: none; color: var(--dim); }
+  #log div { animation: logIn .35s ease both; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #log div b { color: var(--c); font-weight: 500; }
+  @keyframes logIn { from { opacity: 0; transform: translateX(-8px); } }
 </style>
 <script type="importmap">
 { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
@@ -82,6 +111,10 @@
       <button data-fmt="stl">For 3D printing (.stl)</button>
     </div></div>
 </div>
+<div id="build"><div class="k"><span>Fabrication log</span><span id="elapsed">0:00</span></div>
+  <ol id="steps"><li data-p="loading">Waking the designer</li><li data-p="planning">Planning the design</li>
+    <li data-p="building">Placing components</li><li data-p="done">Complete</li></ol>
+  <div id="meter"><i></i></div><div id="plan"></div><div id="log"></div></div>
 <div id="label"></div>
 <div id="drop">Release to project</div>
 <div id="toast"></div>
@@ -336,6 +369,7 @@ function addPart(p) {
   parts.push(grp);
   $("empty").style.display = "none";
   sub(`${parts.length} components`);
+  if (S.busy) buildLog(p.n);
   refit();
 }
 
@@ -465,6 +499,54 @@ async function save(fmt) {
 // ---------------------------------------------------------------- HUD helpers
 function setTitle(t) { S.title = t; $("title").textContent = t; document.title = `Hologram: ${t}`; }
 function sub(t) { $("sub").textContent = t; }
+
+// ---------------------------------------------------------------- the build log
+const build = { phase: null, start: 0, timer: null, hide: null };
+const PHASES = ["loading", "planning", "building", "done"];
+function buildPhase(phase) {
+  if (phase === build.phase) return;
+  build.phase = phase;
+  const at = PHASES.indexOf(phase);
+  document.querySelectorAll("#steps li").forEach((li, i) => {
+    li.className = i < at || phase === "done" ? "done" : i === at ? "now" : "";
+  });
+  $("build").classList.toggle("working", phase !== "done");
+  $("plan").classList.toggle("typing", phase === "planning");
+  buildMeter();
+}
+function buildMeter() {
+  // how far along, roughly: the AI doesn't say how many parts it will make
+  const n = parts.length, planned = $("plan").textContent.length;
+  const pct = { loading: 6, planning: 10 + Math.min(20, planned / 15), building: 30 + 65 * (1 - Math.exp(-n / 12)),
+                done: 100 }[build.phase] || 0;
+  $("meter").firstElementChild.style.width = pct.toFixed(1) + "%";
+}
+function buildStart() {
+  clearTimeout(build.hide); clearInterval(build.timer);
+  build.phase = null; build.start = performance.now();
+  $("plan").textContent = ""; $("log").textContent = ""; $("elapsed").textContent = "0:00";
+  $("build").classList.add("on");
+  buildPhase("loading");
+  build.timer = setInterval(() => {
+    const s = Math.floor((performance.now() - build.start) / 1000);
+    $("elapsed").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }, 250);
+}
+function buildLog(name) {
+  if (!$("build").classList.contains("on")) return;
+  const row = document.createElement("div");
+  row.innerHTML = `<b>+</b> `;
+  row.append(name);
+  const log = $("log");
+  log.prepend(row);
+  while (log.children.length > 5) log.lastChild.remove();
+  buildMeter();
+}
+function buildEnd(ok) {
+  clearInterval(build.timer);
+  if (ok) buildPhase("done"); else { $("build").classList.remove("working"); $("plan").classList.remove("typing"); }
+  build.hide = setTimeout(() => $("build").classList.remove("on"), ok ? 6000 : 15000);
+}
 function state(t, kind = "") { const el = $("state"); el.textContent = t; el.className = kind; }
 let toastTimer;
 function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2600); }
@@ -554,15 +636,29 @@ window.holo = {
     clearModel(); S.fromFile = false; $("bExplode").disabled = false;
     setTitle(title || "Hologram"); state("Fabricating", "busy"); sub("Designing…"); S.busy = true;
     $("empty").style.display = "none";
+    buildStart();
+  },
+  progress(info) {
+    if (!S.busy) return;
+    if (info.plan != null && info.plan !== $("plan").textContent) $("plan").textContent = info.plan;
+    if (info.phase) buildPhase(info.phase);
+    buildMeter();
+    if (info.phase === "loading") sub("Waking the designer…");
+    else if (info.phase === "planning") sub("Planning…");
   },
   setTitle,
   addPart,
   finish(info) {
+    const designed = S.busy;
     S.busy = false; refit(); state("Stable");
+    if (designed) buildEnd(true);
     sub(info.seconds == null ? `${info.parts} components` : `${info.parts} components · designed in ${info.seconds} s`);
     if (info.title) setTitle(info.title);
   },
-  fail(text) { S.busy = false; state("Fault", "bad"); sub(text); if (!parts.length) $("empty").style.display = ""; },
+  fail(text) {
+    if (S.busy) buildEnd(false);
+    S.busy = false; state("Fault", "bad"); sub(text); if (!parts.length) $("empty").style.display = "";
+  },
   view(action, value) {
     if (action === "explode") setExplode(true);
     else if (action === "assemble") setExplode(false);

@@ -8,6 +8,8 @@
     python -m jarvis --download-models
     python -m jarvis --download-voices extra British voices to choose from in Settings
     python -m jarvis --make-shortcut [--icon picture.png]   a desktop shortcut (optionally with your own icon)
+    python -m jarvis --export-setup [FOLDER]   zip your settings and voice training (to the Desktop)
+    python -m jarvis --import-setup ZIP        restore them on another PC (then run setup again)
 """
 
 import argparse
@@ -153,10 +155,26 @@ def main():
     parser.add_argument("--download-voices", action="store_true", help="download extra British voices and exit")
     parser.add_argument("--make-shortcut", action="store_true", help="put a shortcut to the Jarvis window on the desktop")
     parser.add_argument("--icon", metavar="PICTURE", help="with --make-shortcut: make the icon from this picture")
+    parser.add_argument("--export-setup", nargs="?", const="", metavar="FOLDER",
+                        help="zip your settings, voice training and icon (to the Desktop unless FOLDER is given)")
+    parser.add_argument("--import-setup", metavar="ZIP", help="restore an --export-setup zip on this PC")
     args = parser.parse_args()
     cfg = load_config()
 
-    if args.list_devices:
+    if args.export_setup is not None:
+        from .backup import export_setup
+        path = export_setup(args.export_setup or None)
+        print(f"Exported to {path}")
+        print("On the other PC: run setup, then start.bat --import-setup with this file, then setup once more.")
+        print("It holds your voice training, so keep it private.")
+    elif args.import_setup:
+        from .backup import import_setup
+        count, kept = import_setup(args.import_setup)
+        print(f"Restored {count} files into the profile folder.")
+        if kept:
+            print(f"Your previous profile is kept in {kept}.")
+        print("Now run setup.bat once more: it downloads the AI models and voice your settings use.")
+    elif args.list_devices:
         from .ears import list_input_devices
         list_input_devices()
     elif args.download_models:

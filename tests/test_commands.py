@@ -73,6 +73,17 @@ class Phrases(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.tool_for(text), call)
 
+    def test_remember_goes_straight_into_memory(self):
+        self.toolbox.memory.add.return_value = "kept"
+        said, reply = self.commands.handle("Jarvis, remember that my sister is called Mia.")
+        self.assertEqual(reply, "Got it, I'll remember that.")
+        self.toolbox.memory.add.assert_called_once_with("My sister is called Mia")
+        self.toolbox.memory.add.reset_mock()
+        for text in ["remember to buy milk", "do you remember my name?", "remember when we met?"]:
+            with self.subTest(text=text):
+                self.assertIsNone(self.commands.handle(text))
+        self.toolbox.memory.add.assert_not_called()
+
     def test_protocols(self):
         self.assertEqual(self.tool_for("house party protocol"), ("run_protocol", {"name": "house party"}))
         self.assertEqual(self.tool_for("Jarvis, engage the lockdown protocol"), ("run_protocol", {"name": "lockdown"}))

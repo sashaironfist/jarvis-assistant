@@ -405,6 +405,65 @@ class Slash:
                             "I'll ask before running commands.",
                             "I'll just run harmless commands. Risky ones still ask first.")
 
+    @command("ps", "[command]", "Run a PowerShell command and show its output, or open a terminal window",
+             aliases=("terminal", "cmd", "powershell"))
+    def ps(self, args):
+        if not args.strip():
+            return Reply(self.a.toolbox.run("open_terminal", {}))
+        result = self.a.toolbox.run("run_command", {"command": args, "purpose": "run your command"})
+        self.a.emit("tool", {"name": "run_command", "args": {"command": args}, "result": result})
+        if not result.startswith("Exit code"):
+            return Reply(result)
+        code = result.split(".", 1)[0].removeprefix("Exit code ")
+        return Reply("Done." if code == "0" else f"It finished with exit code {code}.", say="Done.")
+
+    @command("update", "[now]", "Check GitHub for a newer Jarvis, or install it (/update now)")
+    def update(self, args):
+        from . import updates
+        if args.strip().lower() == "now":
+            ok, text = updates.install()
+            return Reply(text)
+        info = updates.check()
+        if info is None:
+            return Reply("I couldn't reach GitHub to check. Are you online?")
+        if not info["available"]:
+            return Reply(f"You have the newest version ({info['current']}).")
+        how = ("Type /update now to install it." if info["can_install"]
+               else f"Download it from {info['page']}, unzip it over this folder, and run setup.bat.")
+        news = f" Newest change: {info['summary']}." if info["summary"] else ""
+        return Reply(f"Version {info['latest']} is out (you have {info['current']}).{news} {how}",
+                     say=f"Version {info['latest']} is out. The details are in the chat.")
+
+    @command("memory", "[forget <words>|forget all]", "What I remember about you, or forget some of it",
+             aliases=("memories",))
+    def memory(self, args):
+        mem = self.a.toolbox.memory
+        words = args.strip()
+        if words.lower().startswith("forget"):
+            what = words[6:].strip()
+            if not what:
+                return Reply("Forget what? Like /memory forget my job, or /memory forget all.")
+            gone = mem.forget(what)
+            return Reply(f"Forgotten: {', '.join(gone)}." if gone else "I didn't have anything saved about that.")
+        if not mem.facts:
+            return Reply("I don't remember anything about you yet. Tell me “remember that I…”.")
+        return Reply(f"I remember {len(mem.facts)} things about you.",
+                     sections=[{"title": "What I remember", "items": [[f["text"], f["date"]] for f in mem.facts]}],
+                     say=f"I remember {len(mem.facts)} things about you. They're in the chat.")
+
+    @command("effort", "[quick|normal|thorough]", "How much thought goes into my answers")
+    def effort(self, args):
+        levels = {"quick": "Quick answers: short and fast.", "normal": "Normal answers: a sentence or two.",
+                  "thorough": "Thorough answers: I'll think first and give more detail. A little slower."}
+        value = args.lower().strip()
+        if not value:
+            return Reply(f"Effort is {self.a.cfg.get('effort', 'normal')}. Change it with /effort quick, normal "
+                         "or thorough, or right-click the window.")
+        if value not in levels:
+            return Reply("Pick quick, normal or thorough, like /effort thorough.")
+        self._set({"effort": value})
+        return Reply(levels[value])
+
     @command("settings", "", "Open the settings")
     def settings(self, args):
         if not self._in_window():

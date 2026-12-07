@@ -24,6 +24,8 @@ from . import pc
 from .config import ROOT
 
 CREATE_NO_WINDOW = pc.CREATE_NO_WINDOW
+MAX_COMMAND_MINUTES = 10   # run_command gives up after this
+MAX_COMMAND_OUTPUT = 4000  # characters of a command's output the AI sees
 
 
 def tool(description, final=False, **params):
@@ -149,6 +151,11 @@ class Toolbox:
         self.cfg = cfg
         self.host = host or _NoHost()
         self.notes_path = (ROOT / cfg["notes_file"]).resolve()
+        from .attachments import Shelf
+        from .memory import Memory
+        self.memory = Memory()   # facts about the user (read from profile/memory.json when first needed)
+        self.files = Shelf()     # files attached in this session
+        self.see = None          # set by the assistant: ask the AI about a picture
         self._apps = None
         from .diagnostics import Diagnostics
         self.diagnostics = Diagnostics(self.host.announce, self.host.task)
@@ -447,7 +454,8 @@ class Toolbox:
         timer.start()
         return f"Timer set for {_human_duration(secs)}."
 
-    @tool("Save a note. Also use this when the user asks you to remember something.", final=True,
+    @tool("Save a note to read back later: a list, a code, a reminder, something to look up. (For lasting facts "
+          "about the user, use remember_fact.)", final=True,
           text=("string", "The note"))
     def take_note(self, text):
         with open(self.notes_path, "a", encoding="utf-8") as f:
@@ -460,6 +468,52 @@ class Toolbox:
             return "There are no notes yet."
         lines = [l.strip() for l in self.notes_path.read_text(encoding="utf-8").splitlines() if l.strip()]
         return "\n".join(lines[-10:]) or "There are no notes yet."
+
+    # ---- memory, files and the screen
+
+    @tool("Remember a lasting fact about the user, so you know it in every future conversation: their name, "
+          "job, family and friends, likes and dislikes, or how they want things done. Write it as a short "
+          "sentence about the user, e.g. 'The user is vegetarian'.", final=True,
+          fact=("string", "The fact, as a short sentence"),
+          replaces=("string", "Optional: if it updates something you knew (they moved, changed jobs), words from "
+                              "the old fact, e.g. 'lives in Leeds'", False))
+    def remember_fact(self, fact, replaces=""):
+        kept = self.memory.add(fact, replaces)
+        return "Got it, I'll remember that." if kept else "Error: there was nothing to remember."
+
+    @tool("Forget facts you remembered about the user, when they ask you to.", final=True,
+          about=("string", "What to forget, e.g. 'my job', or 'everything'"))
+    def forget_fact(self, about):
+        gone = self.memory.forget(about)
+        if not gone:
+            return "I didn't have anything saved about that."
+        return "Forgotten." if len(gone) == 1 else f"Forgotten: {len(gone)} things."
+
+    @tool("Read more of a file the user attached: find the parts that mention a phrase, or read a part by number.",
+          name=("string", "The file's name (or part of it)"),
+          find=("string", "Optional: words to look for", False),
+          part=("integer", "Optional: which part to read, from 1", False))
+    def read_file(self, name, find="", part=None):
+        file = self.files.find(name)
+        if not file:
+            have = ", ".join(self.files.files) or "none"
+            return f"Error: no attached file called {name}. Attached files: {have}."
+        return file.read(find, part)
+
+    @tool("Look at the user's screen and describe what's on it, to answer a question about it (an error "
+          "message, a web page, a picture, a game...). Use it only when the user refers to their screen or "
+          "what they're looking at. The picture stays on this PC.",
+          question=("string", "What to find out from the screen, e.g. 'what does the error say?'"))
+    def look_at_screen(self, question):
+        if not self.see:
+            return "Error: I can't look at the screen right now."
+        try:
+            jpeg = pc.screen_jpeg()
+        except Exception as e:
+            return f"Error: I couldn't capture the screen ({e})."
+        return "On the screen: " + self.see(
+            f"This is a screenshot of the user's PC. {question} Answer precisely: quote any text that matters "
+            "(error messages, titles, numbers). Ignore the Jarvis window if you see it.", jpeg)
 
     # ---- system
 
@@ -582,21 +636,69 @@ class Toolbox:
             return "Opening Disk Cleanup."
         return f"Error: unknown task {task}."
 
-    @tool("Run a PowerShell command on this PC when no other tool fits, and get its output. "
-          "Asks the user first, showing the command.",
-          command=("string", "The PowerShell command"),
-          purpose=("string", "In a few words, what it does, e.g. 'list installed printers'"))
-    def run_command(self, command, purpose):
+    @tool("Run a PowerShell command or a whole multi-line script on this PC when no other tool fits, and get "
+          "its output. Good for complicated jobs: loops, pipelines, several steps. Asks the user first, "
+          "showing the command.",
+          command=("string", "The PowerShell command or script (several lines are fine)"),
+          purpose=("string", "In a few words, what it does, e.g. 'list installed printers'"),
+          folder=("string", "Optional: the folder to run it in, e.g. 'Downloads' or a full path", False),
+          minutes=("number", "Optional: how long it may take, 1 to 10 minutes (default 1.5)", False))
+    def run_command(self, command, purpose, folder="", minutes=1.5):
         command = command.strip()
+        if not command:
+            return "Error: no command given."
+        where = self._folder(folder) if folder else None
+        if folder and not where:
+            return f"Error: I couldn't find the folder {folder}."
         risky = not looks_read_only(command)
         if risky or self.cfg.get("confirm_commands", True):
-            if not self.host.confirm(f"Run this command to {purpose.rstrip('.')}?", command):
+            shown = f"cd \"{where}\"\n{command}" if where else command
+            if not self.host.confirm(f"Run this command to {purpose.rstrip('.')}?", shown):
                 return "The user said no, so the command did not run."
-        code, out, err = pc.powershell(command, timeout=90)
-        text = (out or err or "(no output)").strip()
-        if len(text) > 2000:
-            text = text[:2000] + "\n...(cut short)"
+        script = f"Set-Location -LiteralPath '{str(where).replace(chr(39), chr(39) * 2)}'; {command}" if where else command
+        try:
+            minutes = min(max(float(minutes or 1.5), 0.2), MAX_COMMAND_MINUTES)
+        except (TypeError, ValueError):
+            minutes = 1.5
+        try:
+            code, out, err = pc.powershell(script, timeout=minutes * 60)
+        except subprocess.TimeoutExpired:
+            return (f"Error: the command was still running after {minutes:g} minutes, so I stopped it. For long "
+                    "jobs, open a terminal window with open_terminal instead.")
+        text = "\n".join(t for t in (out, err) if t).strip() or "(no output)"
+        if len(text) > MAX_COMMAND_OUTPUT:
+            text = text[:MAX_COMMAND_OUTPUT] + "\n...(cut short)"
         return f"Exit code {code}. Output:\n{text}"
+
+    @tool("Open a PowerShell terminal window the user can see and type in, optionally in a folder and "
+          "optionally running a command in it first. Use it for long or interactive jobs, or when the user "
+          "asks for a terminal, command prompt or PowerShell window.", final=True,
+          folder=("string", "Optional: the folder to open it in, e.g. 'Documents' or a full path", False),
+          command=("string", "Optional: a command to run in it first (asks the user)", False))
+    def open_terminal(self, folder="", command=""):
+        where = self._folder(folder) if folder else Path.home()
+        if not where:
+            return f"Error: I couldn't find the folder {folder}."
+        command = (command or "").strip()
+        if command and not self.host.confirm("Open a terminal and run this command?", f"cd \"{where}\"\n{command}"):
+            return "The user said no, so I didn't open the terminal."
+        args = ["powershell.exe", "-NoExit", "-NoLogo"]
+        if command:
+            args += ["-Command", command]
+        subprocess.Popen(args, cwd=str(where), creationflags=subprocess.CREATE_NEW_CONSOLE)
+        return f"Terminal open in {where.name or where}." + (" Your command is running in it." if command else "")
+
+    def _folder(self, name):
+        """A folder from a full path, or a well-known name like Downloads or Desktop."""
+        name = os.path.expandvars(os.path.expanduser(str(name).strip().strip('"')))
+        path = Path(name)
+        if path.is_absolute():
+            return path if path.is_dir() else None
+        for base in (Path.home(), Path.home() / "OneDrive"):
+            for child in (base / name, base / name.title()):
+                if child.is_dir():
+                    return child
+        return None
 
     # ---- jarvis itself
 
@@ -619,12 +721,14 @@ class Toolbox:
             if "say" in step:
                 said.append(step["say"])
                 continue
-            tool_name = step.pop("tool", "")
+            tool_name, report = step.pop("tool", ""), step.pop("report", False)
             if tool_name == "run_protocol":
                 continue  # no protocols inside protocols
             result = self.run(tool_name, step)
             if result.startswith("Error") or result.startswith("Cancelled"):
                 errors.append(result.removeprefix("Error: "))
+            elif report:  # {"report": true}: say what the tool found (the weather, the system status...)
+                said.append(result)
         reply = " ".join(said) or f"{match.title()} protocol complete."
         return reply + (" Some steps failed: " + " ".join(errors) if errors else "")
 

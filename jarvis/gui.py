@@ -16,11 +16,13 @@ import http.server
 import json
 import re
 import subprocess
+import tempfile
 import sys
 import threading
 import traceback
 from pathlib import Path
 
+from . import __version__
 from .config import ROOT
 
 UI_DIR = Path(__file__).parent / "ui"
@@ -28,8 +30,11 @@ UI_PATH = UI_DIR / "index.html"
 LOG_PATH = ROOT / "jarvis.log"
 SETTING_KEYS = ("name", "speech_rate", "voice_effect", "wake_threshold", "pause_seconds", "whisper_model",
                 "follow_up_seconds", "speak_typed_replies", "input_device", "llm_model", "confirm_commands",
-                "hologram_momentum")
+                "hologram_momentum", "update_notice", "effort", "notice_active_window")
 MAX_OPEN_BYTES = 200 * 1024 * 1024
+MAX_ATTACH_BYTES = 50 * 1024 * 1024     # dropped or pasted files come through the page, so keep them smaller
+MAX_READ_BYTES = 2 * 1024 * 1024 * 1024  # files picked with the attach button
+MAX_ATTACH_FILES = 10
 
 
 class Bridge:
@@ -52,12 +57,46 @@ class Bridge:
 
     # ---- talking
 
-    def send(self, text):
+    def send(self, text, files=None):
         a = self._a
-        if a.pending_confirm:  # typed while I'm asking "shall I...?": that's the answer
+        if a.pending_confirm and not files:  # typed while I'm asking "shall I...?": that's the answer
             a.answer_confirm_text(text)
             return
-        threading.Thread(target=a.handle, args=(text, "typed"), daemon=True).start()
+        threading.Thread(target=a.handle, args=(text, "typed", None, list(files or [])), daemon=True).start()
+
+    # ---- attaching files (button, drag and drop, paste)
+
+    def pick_files(self):
+        """The attach button: Windows' own Open dialog. Returns what each file turned out to be."""
+        import webview
+        paths = self._gui.window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True)
+        return [self._attach(Path(p)) for p in (paths or [])[:MAX_ATTACH_FILES]]
+
+    def attach_path(self, path):
+        """A file dropped on the window, when the window can tell where it is on disk."""
+        path = Path(str(path))
+        return self._attach(path) if path.is_file() else {"error": "I couldn't find that file."}
+
+    def attach_data(self, name, data):
+        """A file dropped or pasted that only came with its contents (base64)."""
+        raw = base64.b64decode(data or "")
+        if len(raw) > MAX_ATTACH_BYTES:
+            return {"name": name, "error": "That's too big to send this way (over 50 MB). Use the attach button."}
+        folder = Path(tempfile.gettempdir()) / "jarvis-uploads"
+        folder.mkdir(exist_ok=True)
+        safe = re.sub(r'[\\/:*?"<>|]+', "_", Path(str(name)).name).strip() or "pasted"
+        path = folder / safe
+        path.write_bytes(raw)
+        return self._attach(path)
+
+    def _attach(self, path):
+        if path.stat().st_size > MAX_READ_BYTES:
+            return {"name": path.name, "error": "That file is over 2 GB, too big for me to read."}
+        try:
+            return self._a.attach(path)
+        except Exception as e:
+            self._gui.log(f"  [file] {path.name}: {e}")
+            return {"name": path.name, "error": f"I couldn't read it: {e}"}
 
     def listen_now(self):
         self._a.listen_now()
@@ -78,6 +117,50 @@ class Bridge:
 
     def open_hologram(self):
         self._gui.open_hologram()
+
+    # ---- updates
+
+    def check_updates(self):
+        from .updates import check
+        return check() or {"error": "Couldn't reach GitHub to check. Are you online?"}
+
+    def install_update(self):
+        from .updates import install
+        ok, text = install()
+        return {"ok": ok, "text": text}
+
+    def updates_off(self):
+        self._a.apply_settings({"update_notice": False})
+        return self._gui.snapshot()
+
+    def open_page(self, url):
+        import webbrowser
+        if str(url).startswith("https://github.com/"):
+            webbrowser.open(url)
+
+    # ---- what I remember about you
+
+    def forget_memory(self, text):
+        self._a.toolbox.memory.forget_exact(text)
+        return self._gui.snapshot()
+
+    def forget_all_memory(self):
+        self._a.toolbox.memory.forget("everything")
+        return self._gui.snapshot()
+
+    # ---- right-click menu
+
+    def copy_text(self, text):
+        from .pc import clipboard_write
+        clipboard_write(str(text))
+
+    def paste_text(self):
+        from .pc import clipboard_read
+        return clipboard_read() or ""
+
+    def read_aloud(self, text):
+        if self._a.mouth and str(text).strip():
+            self._a.mouth.say(str(text), wait=False)
 
     # ---- settings
 
@@ -325,6 +408,9 @@ class HoloWindow:
     def add_part(self, part):
         self._js("addPart", part)
 
+    def progress(self, info):
+        self._js("progress", info)
+
     def finish(self, info):
         self._js("finish", info)
 
@@ -401,12 +487,13 @@ class Gui:
         a = self.assistant
         info = {"name": self.cfg["name"], "ready": a is not None, "error": self.error, "notices": self.notices,
                 "settings": {k: self.cfg.get(k) for k in SETTING_KEYS},
-                "protocols": sorted(self.cfg.get("protocols") or {})}
+                "protocols": sorted(self.cfg.get("protocols") or {}), "version": __version__}
         if not a:
             return info
         from .ears import list_input_devices
         from .config import MODELS_DIR
         info.update({
+            "memory": [f["text"] for f in a.toolbox.memory.facts],
             "state": a.state,
             "has_mic": a.ears is not None,
             "mic_name": getattr(a.ears, "mic_name", None),
@@ -433,6 +520,24 @@ class Gui:
 
     def _on_loaded(self):
         self._loaded.set()
+        self._listen_for_drops()
+
+    def _listen_for_drops(self):
+        """pywebview only says where a dropped file is on disk to a drop listener on the Python side,
+        so listen here and tell the page (it waits for this: "attaching files" in index.html)."""
+        try:
+            from webview.dom import DOMEventHandler
+            self.window.dom.document.events.drop += DOMEventHandler(self._on_drop)
+        except Exception as e:  # the page then sends dropped files by their contents (up to 50 MB)
+            self.log(f"  [file] can't get dropped files' locations: {e}")
+
+    def _on_drop(self, event):
+        files = (event.get("dataTransfer") or {}).get("files") or []
+        found = [[f.get("name", ""), f.get("pywebviewFullPath", "")] for f in files if isinstance(f, dict)]
+        try:
+            self.window.run_js(f"window.jarvisDropPaths && window.jarvisDropPaths({json.dumps(found)})")
+        except Exception:
+            pass  # window closing
 
     def _on_closing(self):
         threading.Thread(target=self._close_everything, daemon=True).start()
@@ -475,10 +580,19 @@ class Gui:
         a.can_restart = True
         a.attach_display(self.holo)
         self.emit("ready", self.snapshot())
+        if self.cfg.get("update_notice", True):
+            threading.Thread(target=self._tell_about_updates, daemon=True, name="update-check").start()
         if a.ears:
             a.run_voice()
         else:
             a.set_state("idle")
+
+    def _tell_about_updates(self):
+        from .updates import check
+        info = check()
+        if info and info["available"]:
+            self.log(f"  [update] {info['current']} -> {info['latest']}: {info['summary']}")
+            self.emit("update", info)
 
 
 def _log_to_file():

@@ -339,6 +339,90 @@ def screenshot(folder):
     return path
 
 
+def screen_jpeg(max_width=1280):
+    """The main screen as a small JPEG (bytes), for the AI to look at. Never saved anywhere."""
+    import win32con
+    import win32gui
+    import win32ui
+    ctypes.windll.user32.SetProcessDPIAware()
+    w, h = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+    desktop = win32gui.GetDesktopWindow()
+    src = win32gui.GetWindowDC(desktop)
+    src_dc = win32ui.CreateDCFromHandle(src)
+    mem_dc = src_dc.CreateCompatibleDC()
+    bmp = win32ui.CreateBitmap()
+    try:
+        bmp.CreateCompatibleBitmap(src_dc, w, h)
+        mem_dc.SelectObject(bmp)
+        mem_dc.BitBlt((0, 0), (w, h), src_dc, (0, 0), win32con.SRCCOPY)
+        pixels = bmp.GetBitmapBits(True)
+    finally:
+        mem_dc.DeleteDC()
+        src_dc.DeleteDC()
+        win32gui.ReleaseDC(desktop, src)
+        win32gui.DeleteObject(bmp.GetHandle())
+    import numpy as np
+    return jpeg_from_pixels(np.frombuffer(pixels, dtype=np.uint8).reshape(h, w, 4), "bgra", max_width)
+
+
+def jpeg_from_pixels(array, fmt="rgb24", max_side=1280):
+    """Encode an image (a numpy array) as a JPEG no bigger than max_side, using PyAV (comes with the
+    speech recogniser), so no extra image library is needed."""
+    import av
+    frame = av.VideoFrame.from_ndarray(array, format=fmt)
+    return jpeg_from_frame(frame, max_side)
+
+
+def jpeg_from_frame(frame, max_side=1280):
+    import av
+    scale = min(1.0, max_side / max(frame.width, frame.height))
+    w, h = max(2, int(frame.width * scale) // 2 * 2), max(2, int(frame.height * scale) // 2 * 2)
+    small = frame.reformat(width=w, height=h, format="yuvj420p")
+    codec = av.CodecContext.create("mjpeg", "w")
+    codec.width, codec.height, codec.pix_fmt = w, h, "yuvj420p"
+    codec.options = {"qscale": "5"}
+    codec.flags |= av.codec.context.Flags.qscale if hasattr(av.codec.context, "Flags") else 0
+    data = b"".join(bytes(p) for p in codec.encode(small))
+    data += b"".join(bytes(p) for p in codec.encode(None))
+    return data
+
+
+def working_window():
+    """(title, program) of the window the user is working in: the top one that isn't Jarvis.
+    None if there isn't one (just the desktop)."""
+    me, hwnd = os.getpid(), user32.GetTopWindow(None)
+    skip = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow"}
+    for _ in range(400):
+        if not hwnd:
+            return None
+        if user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd) and not user32.GetWindow(hwnd, 4):  # 4 = owner
+            pid = wt.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            title = ctypes.create_unicode_buffer(300)
+            user32.GetWindowTextW(hwnd, title, 300)
+            cls = ctypes.create_unicode_buffer(100)
+            user32.GetClassNameW(hwnd, cls, 100)
+            cloaked = wt.DWORD()
+            ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)  # hidden UWP windows
+            if pid.value != me and title.value.strip() and cls.value not in skip and not cloaked.value:
+                return title.value.strip(), _program_name(pid.value)
+        hwnd = user32.GetWindow(hwnd, 2)  # 2 = the next window down
+    return None
+
+
+def _program_name(pid):
+    handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    try:
+        buf, size = ctypes.create_unicode_buffer(400), wt.DWORD(400)
+        if ctypes.windll.kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+            return friendly_process(Path(buf.value).name)
+        return ""
+    finally:
+        ctypes.windll.kernel32.CloseHandle(handle)
+
+
 def set_brightness(level=None, step=None):
     """Laptop screens only. Returns the new level, or None if the screen can't be dimmed."""
     code, out, _ = powershell("(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness "

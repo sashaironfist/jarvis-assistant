@@ -146,6 +146,14 @@
   .notice { margin: 0 16px 8px; padding: 9px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.4;
     background: rgba(255,181,71,.1); border: 1px solid rgba(255,181,71,.35); color: #ffd9a1; position: relative; z-index: 2; }
   .notice button { float: right; background: none; border: none; color: inherit; }
+  .update { margin: 0 16px 8px; padding: 11px 13px; border-radius: 12px; font-size: 12.5px; line-height: 1.45; position: relative; z-index: 2;
+    background: linear-gradient(135deg, rgba(70,217,255,.12), rgba(70,217,255,.04)); border: 1px solid rgba(70,217,255,.4);
+    animation: cardIn .45s cubic-bezier(.2,.9,.3,1.2) both; }
+  .update .k { font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); margin-bottom: 3px; }
+  .update .what { color: var(--muted); margin-top: 2px; }
+  .update .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+  .update .row .btn { padding: 5px 10px; font-size: 12px; }
+  @keyframes cardIn { from { opacity: 0; transform: translateY(-8px) scale(.98); } }
 
   /* ---------- background jobs (diagnostics...) and "shall I?" questions ---------- */
   .tasks { margin: 0 16px; display: flex; flex-direction: column; gap: 6px; position: relative; z-index: 2; }
@@ -208,10 +216,81 @@
   .train textarea, .train input.apps { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; color: var(--text); font: inherit; font-size: 13px; }
   .results td { padding: 3px 6px; font-size: 13px; } .results { margin: 0 auto; }
   .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #1d2b3c; border-top-color: var(--accent); animation: spin 1s linear infinite; margin: 30px auto 14px; }
+  /* ---------- motion ---------- */
+  @keyframes msgIn { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+  @keyframes msgInRight { from { opacity: 0; transform: translateX(14px) scale(.98); } }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes fadeIn { from { opacity: 0; } }
+  @keyframes wake { 0% { transform: scale(.9); opacity: .9; } 100% { transform: scale(1.5); opacity: 0; } }
+  @keyframes dot { 0%, 80%, 100% { transform: translateY(0); opacity: .35; } 40% { transform: translateY(-4px); opacity: 1; } }
+  .msg, .tool { animation: msgIn .28s cubic-bezier(.2, .8, .3, 1) both; }
+  .msg.user { animation-name: msgInRight; }
+  .typing { align-self: flex-start; display: none; gap: 4px; padding: 10px 13px; border-radius: 14px; border-bottom-left-radius: 4px;
+    background: var(--panel2); border: 1px solid var(--line); animation: msgIn .25s ease both; }
+  .typing.on { display: flex; }
+  .typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: dot 1.1s ease-in-out infinite; }
+  .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+  .status .big.swap, .status .small.swap { animation: fadeUp .3s ease both; }
+  .orb .wake { position: absolute; inset: 8%; border-radius: 50%; border: 2px solid var(--accent); pointer-events: none; opacity: 0; }
+  .orb .wake.go { animation: wake .7s ease-out; }
+  body.booting header, body.booting .stage, body.booting .controls { animation: fadeUp .6s ease both; }
+  body.booting .stage { animation-delay: .08s; } body.booting .controls { animation-delay: .16s; }
+  .panel.open .section { animation: fadeUp .35s ease both; }
+  .panel.open .section:nth-child(2) { animation-delay: .04s; } .panel.open .section:nth-child(3) { animation-delay: .08s; }
+  .panel.open .section:nth-child(4) { animation-delay: .12s; } .panel.open .section:nth-child(n+5) { animation-delay: .16s; }
+  .btn, .icon-btn, .round { transition: transform .12s ease, background .15s, border-color .15s, filter .15s; }
+  .btn:active:not(:disabled), .icon-btn:active, .round:active { transform: scale(.95); }
+  .suggest.open { animation: fadeUp .16s ease both; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+
+  /* attached files */
+  .attached { position: absolute; left: 12px; right: 12px; bottom: 100%; display: none; flex-wrap: wrap; gap: 6px; padding: 0 0 6px; }
+  .attached.on { display: flex; }
+  .fchip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 5px 6px 5px 9px; border-radius: 10px;
+    background: var(--panel2); border: 1px solid rgba(70,217,255,.3); font-size: 12px; animation: msgIn .2s ease both; }
+  .fchip .nm { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fchip .sm { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .fchip button { border: 0; background: none; color: var(--muted); padding: 0 3px; font-size: 11px; }
+  .fchip button:hover { color: var(--text); }
+  .fchip.busy .ico { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #1d2b3c; border-top-color: var(--accent); animation: spin .8s linear infinite; }
+  .fchip.bad { border-color: rgba(255,93,108,.5); } .fchip.bad .ico { color: var(--bad); font-weight: 700; }
+  .msg .files { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 5px; }
+  .msg .files span { font-size: 11px; padding: 2px 7px; border-radius: 7px; background: rgba(0,0,0,.25); color: #bfe6ff; }
+  body.dropping::after { content: "Drop files to attach"; position: fixed; inset: 10px; z-index: 60; display: grid; place-items: center;
+    border: 2px dashed var(--accent); border-radius: 18px; background: rgba(5,7,12,.82); color: var(--accent); font-size: 16px;
+    letter-spacing: .08em; pointer-events: none; animation: fadeIn .15s ease; }
+
+  /* a command's output, terminal style */
+  .term { margin: 4px 0 8px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #03060a;
+    animation: msgIn .25s ease; font-size: 12px; }
+  .term .top { display: flex; align-items: center; gap: 8px; padding: 5px 9px; background: var(--panel2); color: var(--muted);
+    font-size: 11px; cursor: pointer; user-select: none; }
+  .term .dots { display: flex; gap: 4px; } .term .dots i { width: 7px; height: 7px; border-radius: 50%; background: #23344a; }
+  .term .grow { flex: 1; } .term .code.ok { color: var(--good); } .term .code.bad { color: var(--bad); }
+  .term pre { margin: 0; padding: 6px 10px; font: 12px/1.45 Consolas, "Cascadia Mono", monospace; white-space: pre-wrap;
+    word-break: break-word; }
+  .term .cmd { color: var(--accent); padding-bottom: 0; } .term .out { color: #b9c9da; max-height: 260px; overflow: auto; }
+  .term.folded .out { display: none; }
+  /* right-click menu */
+  .ctx { position: fixed; z-index: 50; min-width: 230px; padding: 5px; border-radius: 12px; background: rgba(12, 19, 30, .96);
+    border: 1px solid rgba(130, 200, 255, .2); box-shadow: 0 14px 40px rgba(0, 0, 0, .55), 0 0 0 1px rgba(0, 0, 0, .4);
+    backdrop-filter: blur(10px); animation: ctxIn .14s cubic-bezier(.2, .9, .3, 1.2); font-size: 13px; }
+  .ctx.closing { animation: ctxOut .12s ease forwards; }
+  .ctx .item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 9px; border: 0; border-radius: 7px;
+    background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; outline: none; }
+  .ctx .item:hover, .ctx .item:focus { background: rgba(70, 217, 255, .13); }
+  .ctx .item[disabled] { opacity: .38; cursor: default; background: none; }
+  .ctx .tick { width: 10px; font-size: 8px; color: var(--accent); }
+  .ctx .lbl { flex: 1; } .ctx .item.on .lbl { color: var(--accent); }
+  .ctx .key { color: var(--muted); font-size: 11px; }
+  .ctx .head { padding: 6px 9px 3px 27px; font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .ctx .sep { height: 1px; margin: 4px 6px; background: var(--line); }
+  @keyframes ctxIn { from { opacity: 0; transform: scale(.94); } }
+  @keyframes ctxOut { to { opacity: 0; transform: scale(.97); } }
   ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: #1c2a3b; border-radius: 8px; }
 </style>
 </head>
-<body>
+<body class="booting">
 <header>
   <span class="dot" id="dot"></span>
   <span class="brand" id="brand">J.A.R.V.I.S.</span>
@@ -232,7 +311,7 @@
 <main>
   <section class="stage">
     <div class="orb" id="orb" data-state="starting" title="Click to talk">
-      <div class="halo"></div>
+      <div class="halo"></div><div class="wake"></div>
       <div class="ripple"></div><div class="ripple"></div><div class="ripple"></div>
       <svg viewBox="0 0 200 200">
         <g class="r1"><circle cx="100" cy="100" r="97" stroke-width="1.4" stroke-dasharray="1.5 5.2" opacity=".55"/></g>
@@ -258,6 +337,10 @@
     <div class="messages" id="messages"></div>
     <form class="composer" id="composer">
       <div class="suggest" id="suggest"></div>
+      <div class="attached" id="attached"></div>
+      <button class="icon-btn" type="button" id="attachBtn" title="Attach files (or drop them here, or paste)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21 11.5-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.9-8.9a3.7 3.7 0 0 1 5.2 5.2l-8.9 8.9a1.8 1.8 0 0 1-2.6-2.6l8.2-8.2"/></svg>
+      </button>
       <input id="input" placeholder="Type a message, or / for commands" autocomplete="off">
       <button class="icon-btn active" type="submit" title="Send">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -314,6 +397,7 @@ window.onJarvis = (kind, d) => {
   else if (kind === "message") addMessage(d);
   else if (kind === "tool") addTool(d);
   else if (kind === "notice") addNotice(d.text);
+  else if (kind === "update") showUpdate(d);
   else if (kind === "ready") onReady(d);
   else if (kind === "fatal") { setState("error"); $("statusBig").textContent = "Can't start"; $("statusSmall").textContent = d.text; $("dot").className = "dot err"; }
   else if (kind === "training_progress") { const p = $("trainProgress"); if (p) p.textContent = d.text; }
@@ -380,7 +464,18 @@ function updateTask(t) {
   }
 }
 
-function setState(state) { S.state = state; render(); }
+function setState(state) {
+  if (state === "listening" && S.state !== "listening") {  // a ring pulses out as I start listening
+    const ring = document.querySelector(".orb .wake");
+    ring.classList.remove("go"); void ring.offsetWidth; ring.classList.add("go");
+  }
+  S.state = state; render();
+}
+function swapText(node, text) {  // changed status text fades up into place
+  if (node.textContent === text) return;
+  node.textContent = text;
+  node.classList.remove("swap"); void node.offsetWidth; node.classList.add("swap");
+}
 
 function render() {
   const orb = $("orb");
@@ -397,8 +492,15 @@ function render() {
     asking: ["Waiting for your OK", "Yes or no?"],
     error: [big.textContent, small.textContent],
   }[S.state] || [S.state, ""];
-  if (S.speaking) { big.textContent = "Speaking"; small.textContent = "Click ■ to stop"; }
-  else { big.textContent = text[0]; small.textContent = text[1]; }
+  const [b, s] = S.speaking ? ["Speaking", "Click ■ to stop"] : text;
+  swapText(big, b); swapText(small, s);
+  let typing = $("typing");
+  if (!typing) typing = el("div", { class: "typing", id: "typing" }, el("i"), el("i"), el("i"));
+  const thinking = S.state === "thinking";
+  if (thinking && (!typing.classList.contains("on") || typing.nextSibling)) {
+    $("messages").append(typing); $("messages").scrollTop = $("messages").scrollHeight;
+  }
+  typing.classList.toggle("on", thinking);
   $("stopBtn").hidden = !S.speaking;
   const muted = S.state === "muted";
   $("micBtn").innerHTML = muted ? ICON.micOff : ICON.mic;
@@ -421,7 +523,10 @@ function addMessage(m) {
   if (m.role === "user") $("caption").textContent = `“${m.text}”`;
   else $("caption").textContent = m.sections ? m.intro : m.text;
   if (m.sections) return addRich(m);
-  const bubble = el("div", { class: `msg ${m.role}` }, m.text);
+  const bubble = el("div", { class: `msg ${m.role}` },
+    m.files && m.files.length ? el("div", { class: "files" }, ...m.files.map(f => el("span", { text: "📎 " + f.name, title: f.summary }))) : null,
+    m.text);
+  bubble.dataset.text = m.text;
   if (m.role === "user" && m.source === "voice") {
     const heard = m.heard || m.text;
     const meta = el("div", { class: "meta" }, "🎙 said",
@@ -501,10 +606,26 @@ $("input").addEventListener("keydown", (e) => {
 });
 
 function addTool(t) {
-  const args = Object.values(t.args || {}).join(", ");
   const box = $("messages");
+  if (t.name === "run_command" && t.args && t.args.command) return addTerminal(t);
+  const args = Object.values(t.args || {}).join(", ");
   box.append(el("div", { class: "tool" }, "⚙ ", el("b", { text: t.name.replace(/_/g, " ") }), args ? ` (${args})` : "", ` → ${t.result}`));
   box.scrollTop = box.scrollHeight;
+}
+
+// A command's output, shown like a terminal. Click the header to fold it.
+function addTerminal(t) {
+  const m = /^Exit code (-?\d+)\. Output:\n?([\s\S]*)$/.exec(t.result || "");
+  const ok = m && m[1] === "0";
+  const out = el("pre", { class: "out", text: m ? m[2] : t.result });
+  const head = el("div", { class: "top" }, el("span", { class: "dots" }, el("i"), el("i"), el("i")),
+    el("span", { text: "PowerShell" + (t.args.folder ? " · " + t.args.folder : "") }), el("span", { class: "grow" }),
+    el("span", { class: m ? (ok ? "code ok" : "code bad") : "code", text: m ? (ok ? "✓ done" : `exit ${m[1]}`) : "not run" }));
+  const term = el("div", { class: "term" }, head, el("pre", { class: "cmd", text: "PS> " + t.args.command }), out);
+  head.onclick = () => term.classList.toggle("folded");
+  term.dataset.text = (m ? m[2] : t.result) || "";
+  $("messages").append(term);
+  $("messages").scrollTop = $("messages").scrollHeight;
 }
 
 function openFixer(bubble, heard, current) {
@@ -534,10 +655,85 @@ function openFixer(bubble, heard, current) {
 $("composer").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("input").value.trim();
-  if (!text || !api) return;
+  if (!api || (!text && !S.files.length)) return;
+  if (S.files.some(f => f.busy)) { toast("Still reading your files…"); return; }
+  const files = S.files.filter(f => !f.error).map(f => f.name);
   $("input").value = "";
   $("suggest").classList.remove("open");
-  api.send(text);
+  S.files = []; renderAttached();
+  api.send(text, files);
+});
+
+// ---------------------------------------------------------------- attaching files
+S.files = [];
+function renderAttached() {
+  const box = $("attached");
+  box.innerHTML = "";
+  for (const f of S.files) {
+    const chip = el("span", { class: "fchip" + (f.busy ? " busy" : "") + (f.error ? " bad" : ""), title: f.error || f.summary || "" },
+      el("span", { class: "ico", text: f.busy ? "" : f.error ? "!" : fileIcon(f.kind) }),
+      el("span", { class: "nm", text: f.name }),
+      el("span", { class: "sm", text: f.busy ? "reading…" : f.error ? "can't read" : (f.summary || "").split(", ").slice(1).join(", ") }),
+      el("button", { type: "button", text: "✕", title: "Remove", onclick: () => { S.files = S.files.filter(x => x !== f); renderAttached(); } }));
+    box.append(chip);
+  }
+  box.classList.toggle("on", S.files.length > 0);
+}
+function fileIcon(kind) {
+  return { picture: "🖼", audio: "🎵", video: "🎬", PDF: "📄", "Word document": "📄", PowerPoint: "📊", spreadsheet: "📊",
+    code: "⌨", "zip file": "🗜", email: "✉" }[kind] || "📎";
+}
+async function attachWith(name, call) {
+  if (!document.body.classList.contains("chat-open")) $("chatBtn").click();
+  const f = { name, busy: true };
+  S.files.push(f); renderAttached();
+  let r;
+  try { r = await call(); } catch (e) { r = { error: String(e) }; }
+  if (Array.isArray(r)) {  // the attach button can bring several
+    S.files = S.files.filter(x => x !== f);
+    for (const one of r) S.files.push({ ...one, busy: false });
+  } else Object.assign(f, r || {}, { busy: false });
+  renderAttached();
+  if (S.files.some(x => !x.busy && x.readable === false && !x.error)) toast("I can see that file, but I can't read inside it.");
+  $("input").focus();
+}
+const toBase64 = (file) => new Promise((ok, bad) => {
+  const rd = new FileReader();
+  rd.onload = () => ok(String(rd.result).split(",")[1] || ""); rd.onerror = () => bad(rd.error); rd.readAsDataURL(file);
+});
+function attachFile(file, path) {
+  if (path) return attachWith(file.name, () => api.attach_path(path));  // any size: read straight from disk
+  if (file.size > 50 * 1024 * 1024) return attachWith(file.name, async () => ({ error: "Over 50 MB: use the 📎 button for big files." }));
+  return attachWith(file.name || "pasted file", async () => api.attach_data(file.name || "pasted.png", await toBase64(file)));
+}
+$("attachBtn").onclick = () => api && attachWith("Choosing…", () => api.pick_files()).then(() => {
+  S.files = S.files.filter(f => f.name !== "Choosing…" || f.error); renderAttached();
+});
+addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); document.body.classList.add("dropping"); } });
+addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dropping"); });
+// Files dropped from Explorer: the page can't see where they are on disk, but Python can (gui.py
+// _on_drop), so wait a moment for it to say. Anything it can't place (dragged from a web page, say)
+// is sent by its contents instead.
+let dropWait = null;
+window.jarvisDropPaths = (found) => {
+  const w = dropWait;
+  if (!w) return;
+  dropWait = null; clearTimeout(w.timer);
+  const where = new Map(found.filter(f => f[1]));
+  w.files.forEach(f => attachFile(f, where.get(f.name)));
+};
+addEventListener("drop", (e) => {
+  if (!e.dataTransfer.files.length) return;
+  e.preventDefault(); document.body.classList.remove("dropping");
+  if (!api) return;
+  if (dropWait) window.jarvisDropPaths([]);  // a second drop before Python answered the first
+  dropWait = { files: [...e.dataTransfer.files].slice(0, 10), timer: setTimeout(() => window.jarvisDropPaths([]), 2000) };
+});
+addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (!files.length || !api) return;
+  e.preventDefault();
+  files.slice(0, 10).forEach(attachFile);
 });
 $("chatBtn").onclick = () => {
   document.body.classList.toggle("chat-open");
@@ -556,9 +752,133 @@ $("stopBtn").onclick = () => api && api.stop_speaking();
 $("newConvo").onclick = async () => { await api.new_conversation(); $("messages").innerHTML = ""; toast("Started a new conversation."); };
 $("speakTyped").onchange = (e) => saveSettings({ speak_typed_replies: e.target.checked });
 
+// ---------------------------------------------------------------- right-click menu
+const EFFORTS = [["quick", "Quick", "Short answers, fastest"], ["normal", "Normal", "A sentence or two"],
+  ["thorough", "Thorough", "Thinks first, more detail"]];
+async function copyText(text) {
+  try { await api.copy_text(text); } catch { try { await navigator.clipboard.writeText(text); } catch {} }
+  toast("Copied.");
+}
+async function pasteInto(input) {
+  let text = "";
+  try { text = await api.paste_text(); } catch { try { text = await navigator.clipboard.readText(); } catch {} }
+  if (!text) return;
+  input.focus();
+  input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+function menuItems(e) {
+  const items = [], sel = String(getSelection()).trim();
+  const field = e.target.closest("input[type=text], input:not([type]), textarea");
+  const bubble = e.target.closest(".msg, .term");
+  const chatOpen = document.body.classList.contains("chat-open");
+  if (field) {
+    const has = field.selectionEnd > field.selectionStart;
+    const picked = () => field.value.slice(field.selectionStart, field.selectionEnd);
+    items.push({ label: "Cut", key: "Ctrl+X", off: !has, run: () => { copyText(picked()); field.setRangeText("", field.selectionStart, field.selectionEnd, "end"); field.dispatchEvent(new Event("input", { bubbles: true })); } },
+      { label: "Copy", key: "Ctrl+C", off: !has, run: () => copyText(picked()) },
+      { label: "Paste", key: "Ctrl+V", run: () => pasteInto(field) },
+      { label: "Select all", key: "Ctrl+A", run: () => { field.focus(); field.select(); } }, "-");
+  } else if (sel) {
+    items.push({ label: "Copy", key: "Ctrl+C", run: () => copyText(sel) },
+      { label: "Ask about this", run: () => api.send(`Tell me about this: ${sel}`) },
+      { label: "Read it aloud", run: () => api.read_aloud(sel) }, "-");
+  }
+  if (bubble && !sel) {
+    const text = bubble.dataset.text || bubble.innerText;
+    items.push({ label: bubble.classList.contains("term") ? "Copy output" : "Copy message", run: () => copyText(text) });
+    if (bubble.classList.contains("term")) {}
+    else if (bubble.classList.contains("user")) items.push({ label: "Ask again", run: () => api.send(text) });
+    else items.push({ label: "Read it aloud", run: () => api.read_aloud(text) });
+    items.push("-");
+  }
+  const effort = (S.snap && S.snap.settings.effort) || "normal";
+  items.push({ head: "Answer effort" });
+  for (const [id, label, hint] of EFFORTS)
+    items.push({ label, hint, checked: effort === id, run: async () => {
+      await saveSettings({ effort: id }); toast(`Effort: ${label.toLowerCase()}. ${hint}.`);
+    } });
+  items.push("-");
+  if (!noMic()) {
+    items.push({ label: "Talk now", run: () => api.listen_now() });
+    items.push({ label: S.state === "muted" ? "Turn the microphone on" : "Turn the microphone off", run: () => api.set_mic(S.state === "muted") });
+  }
+  if (S.speaking) items.push({ label: "Stop talking", run: () => api.stop_speaking() });
+  items.push({ label: chatOpen ? "Hide the chat" : "Open the chat", run: () => $("chatBtn").click() },
+    { label: "New conversation", run: () => $("newConvo").click() },
+    { label: "Hologram projector", run: () => api.open_hologram() },
+    { label: "Settings", run: () => $("settingsBtn").click() });
+  return items;
+}
+function closeMenu() {
+  const m = document.querySelector(".ctx");
+  if (!m) return;
+  m.classList.add("closing");
+  setTimeout(() => m.remove(), 120);
+}
+addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  document.querySelector(".ctx")?.remove();
+  if (!api) return;
+  const menu = el("div", { class: "ctx", role: "menu" });
+  for (const it of menuItems(e)) {
+    if (it === "-") { menu.append(el("div", { class: "sep" })); continue; }
+    if (it.head) { menu.append(el("div", { class: "head", text: it.head })); continue; }
+    const b = el("button", { class: "item" + (it.checked ? " on" : ""), role: it.checked != null ? "menuitemradio" : "menuitem",
+      disabled: it.off ? "" : null, title: it.hint || "" },
+      el("span", { class: "tick", text: it.checked ? "●" : "" }), el("span", { class: "lbl", text: it.label }),
+      el("span", { class: "key", text: it.key || it.hint || "" }));
+    b.onclick = () => { closeMenu(); it.run(); };
+    menu.append(b);
+  }
+  document.body.append(menu);
+  const r = { width: menu.offsetWidth, height: menu.offsetHeight };  // (unscaled, unlike getBoundingClientRect mid-animation)
+  menu.style.left = Math.max(6, Math.min(e.clientX, innerWidth - r.width - 6)) + "px";
+  menu.style.top = Math.max(6, Math.min(e.clientY, innerHeight - r.height - 6)) + "px";
+  menu.style.transformOrigin = `${e.clientX > innerWidth - r.width ? "right" : "left"} ${e.clientY > innerHeight - r.height ? "bottom" : "top"}`;
+  menu.querySelector(".item:not([disabled])")?.focus({ preventScroll: true });
+});
+addEventListener("mousedown", (e) => { if (!e.target.closest(".ctx")) closeMenu(); });
+addEventListener("blur", closeMenu);
+addEventListener("resize", closeMenu);
+addEventListener("keydown", (e) => {
+  const menu = document.querySelector(".ctx");
+  if (!menu) return;
+  const items = [...menu.querySelectorAll(".item:not([disabled])")];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === "Escape") { closeMenu(); e.stopPropagation(); }
+  else if (e.key === "ArrowDown") { items[(i + 1) % items.length].focus(); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { items[(i - 1 + items.length) % items.length].focus(); e.preventDefault(); }
+}, true);
+
 function addNotice(text) {
   const n = el("div", { class: "notice" }, el("button", { text: "✕", onclick: () => n.remove() }), text);
   $("notices").append(n);
+}
+
+// ---------------------------------------------------------------- "a newer Jarvis is out"
+function showUpdate(u) {
+  document.querySelector(".update")?.remove();
+  const status = el("div", { class: "what", text: u.summary ? `Newest change: ${u.summary}` : "" });
+  const card = el("div", { class: "update" },
+    el("div", { class: "k", text: "Update available" }),
+    el("div", { text: u.latest && u.latest !== u.current && u.latest !== "?" ?
+      `Version ${u.latest} is out (you have ${u.current}).` : "A newer version of Jarvis is on GitHub." }),
+    status);
+  const row = el("div", { class: "row" });
+  const close = () => { card.style.transition = "opacity .3s, transform .3s"; card.style.opacity = 0; card.style.transform = "translateY(-6px)"; setTimeout(() => card.remove(), 300); };
+  if (u.can_install) row.append(el("button", { class: "btn primary", text: "Update now", onclick: async (e) => {
+    e.target.disabled = true; e.target.textContent = "Updating…";
+    const r = await api.install_update();
+    status.textContent = r.text; e.target.remove();
+  } }));
+  else row.append(el("button", { class: "btn primary", text: "Get it from GitHub", onclick: () => api.open_page(u.page) }));
+  row.append(el("button", { class: "btn ghost", text: "Not now", title: "I'll remind you next time you open me", onclick: close }),
+    el("button", { class: "btn ghost", text: "Don't tell me again", onclick: async () => {
+      S.snap = await api.updates_off(); close(); toast("Update notices are off. Turn them back on in Settings → About.");
+    } }));
+  card.append(row);
+  $("notices").prepend(card);
 }
 
 let toastTimer;
@@ -588,6 +908,7 @@ async function boot(realApi) {
   render();
 }
 window.addEventListener("pywebviewready", () => boot(window.pywebview.api));
+setTimeout(() => document.body.classList.remove("booting"), 1200);
 
 // ---------------------------------------------------------------- settings
 function saveSettings(changes) { return api.save_settings(changes).then((snap) => { S.snap = snap; return snap; }); }
@@ -705,8 +1026,44 @@ function renderSettings() {
     protocols.length ? el("div", { class: "chips" }, ...protocols.map((n) => el("span", { class: "chip", style: "padding:4px 11px", text: n }))) : null,
     el("p", { class: "note", text: "Add your own protocols in config.json." })));
 
-  body.append(el("div", { class: "section" }, el("h3", { text: "About" }),
-    el("p", { class: "note", text: `Brain: ${st.llm_model} via Ollama. Everything runs on this PC. Your voice profile lives in the profile folder and is never uploaded.` })));
+  // Smarts
+  const facts = snap.memory || [];
+  const factList = el("div", {}, ...facts.map(t => el("div", { class: "fixrow" }, el("span", { class: "grow", text: t }),
+    el("button", { class: "linky btn ghost", text: "✕", title: "Forget this", onclick: async () => { S.snap = await api.forget_memory(t); renderSettings(); } }))));
+  body.append(el("div", { class: "section" }, el("h3", { text: "Smarts" }),
+    select("Answer effort", EFFORTS.map(([value, label, hint]) => ({ value, label: `${label}: ${hint.toLowerCase()}` })),
+      st.effort || "normal", (v) => saveSettings({ effort: v }),
+      "Thorough thinks before answering (about 20 seconds). Also in the right-click menu, or /effort"),
+    toggle("Notice which window I'm in", st.notice_active_window !== false, (on) => saveSettings({ notice_active_window: on }),
+      "So “what does this error mean?” makes sense. Only the window's title is used, and it stays on this PC"),
+    el("div", { class: "field" }, el("div", {}, el("label", { text: "What I remember about you" }),
+      el("div", { class: "hint", text: facts.length ? "Tell me “remember that…” to add, or “forget…”" : "Nothing yet. Tell me “remember that I…”" })),
+      facts.length ? el("button", { class: "btn ghost", text: "Forget all", onclick: async () => { S.snap = await api.forget_all_memory(); renderSettings(); toast("Forgotten."); } }) : el("span")),
+    factList));
+
+  // Updating Jarvis
+  const updateNote = el("p", { class: "note" });
+  const updateRow = el("div", { class: "row", style: "display:flex;gap:6px;flex-wrap:wrap" });
+  body.append(el("div", { class: "section" }, el("h3", { text: "Updating Jarvis" }),
+    el("p", { class: "note", text: `You have version ${snap.version || "?"}. Brain: ${st.llm_model} via Ollama. Everything runs on this PC.` }),
+    toggle("Tell me about updates", st.update_notice !== false, (on) => saveSettings({ update_notice: on }),
+      "Each time I open, I check GitHub for a newer version"),
+    el("div", { class: "field" }, el("span"), el("button", { class: "btn", text: "Check for updates now", onclick: async (e) => {
+      e.target.disabled = true; updateNote.textContent = "Checking…"; updateRow.innerHTML = "";
+      const u = await api.check_updates(); e.target.disabled = false;
+      if (u.error) { updateNote.textContent = u.error; return; }
+      if (!u.available) { updateNote.textContent = `You have the newest version (${u.current}).`; return; }
+      updateNote.textContent = `Version ${u.latest} is out${u.summary ? ": " + u.summary : ""}.`;
+      if (u.can_install) updateRow.append(el("button", { class: "btn primary", text: "Update now", onclick: async (b) => {
+        b.target.disabled = true; b.target.textContent = "Updating…";
+        const r = await api.install_update(); updateNote.textContent = r.text; b.target.remove();
+      } }));
+      else updateRow.append(el("button", { class: "btn primary", text: "Get it from GitHub", onclick: () => api.open_page(u.page) }));
+    } })), updateNote, updateRow,
+    el("p", { class: "note", text: "How updating works: “Update now” downloads the new version with git and keeps everything in your " +
+      "profile folder (settings, voice training, what I remember). Then run setup.bat once, for any new parts, and restart me. " +
+      "If you downloaded Jarvis as a ZIP, download the new ZIP from GitHub, unzip it over the old folder (keep the profile " +
+      "folder), and run setup.bat. Before a big update you can back up with export-setup.bat." })));
 }
 
 $("settingsBtn").onclick = () => { if (S.snap) renderSettings(); $("settings").classList.add("open"); };
@@ -809,13 +1166,14 @@ setTimeout(() => {
     { id: "piper|en_GB-semaine-medium|obadiah", label: "Obadiah (British male, deep and measured)", voice: "en_GB-semaine-medium" },
     { id: "windows||Microsoft David Desktop", label: "Windows: David Desktop", voice: "" }];
   const snap = { name: "Jarvis", ready: true, state: "idle", has_mic: true, voices, voice_id: voices[1].id, mics: ["Microphone Array (Realtek(R) Au"],
-    whisper_models: ["base.en", "small.en"], wake_threshold: 0.4, notices: [], protocols: ["clean slate", "goodnight", "house party", "lockdown"],
-    settings: { speech_rate: 1, voice_effect: "ai", pause_seconds: 1.0, whisper_model: "small.en", follow_up_seconds: 5, speak_typed_replies: true, input_device: null, llm_model: "gemma4:e4b", confirm_commands: true, hologram_momentum: 0.7 },
+    whisper_models: ["base.en", "small.en"], wake_threshold: 0.4, notices: [], protocols: ["back to work", "clean slate", "focus", "good morning", "goodnight", "health check", "house party", "lockdown", "movie night", "silent running"],
+    settings: { speech_rate: 1, voice_effect: "ai", pause_seconds: 1.0, whisper_model: "small.en", follow_up_seconds: 5, speak_typed_replies: true, input_device: null, llm_model: "gemma4:e4b", confirm_commands: true, hologram_momentum: 0.7, update_notice: true, effort: "normal", notice_active_window: true },
+    version: "0.3.0", memory: ["The user is vegetarian", "The user’s sister is called Mia"],
     profile: { vocabulary: ["qBittorrent", "Discord"], corrections: { "cubic toilet": "qBittorrent" }, trained: { date: "2026-12-05", accuracy: 94, model: "small.en" }, personal_wake: true } };
   const ok = () => Promise.resolve(snap);
-  boot({ get_init: ok, save_settings: ok, choose_voice: ok, turn_off_personal_wake: ok, preview_voice() {}, listen_now() { setState("listening"); },
+  boot({ get_init: ok, save_settings: (c) => { Object.assign(snap.settings, c); return ok(); }, choose_voice: ok, turn_off_personal_wake: ok, preview_voice() {}, listen_now() { setState("listening"); },
     set_mic(on) { setState(on ? "idle" : "muted"); }, stop_speaking() { S.speaking = false; render(); }, new_conversation: ok,
-    send(t) { onJarvis("message", { role: "user", text: t, source: "typed" }); setState("thinking");
+    send(t, files) { onJarvis("message", { role: "user", text: t, source: "typed", files: (files || []).map(name => ({ name })) }); setState("thinking");
       setTimeout(() => { onJarvis("message", { role: "assistant", text: "Demo mode: open me with start.bat for real answers." }); setState("idle"); }, 700); },
     add_word: () => Promise.resolve(snap.profile), remove_word: () => Promise.resolve(snap.profile), add_fix: () => Promise.resolve(snap.profile), remove_fix: () => Promise.resolve(snap.profile),
     fix_message: () => Promise.resolve({ fixes: [{ heard: "cubic toilet", meant: "qBittorrent" }], words: ["qBittorrent"], profile: snap.profile }),
@@ -824,7 +1182,17 @@ setTimeout(() => {
     training_finish: () => Promise.resolve({ accuracy: 94, models: { "base.en": { accuracy: 71, seconds: .4 }, "small.en": { accuracy: 94, seconds: 1.1 } },
       settings: { whisper_model: "small.en", wake_threshold: .32 }, wake_scores: [.61, .55, .8, .47, .7], wake_check: "on", fixes: [{ heard: "thix", meant: "six" }], pause_seconds: 1.1, snapshot: snap }),
     training_cancel() {}, open_hologram() { toast("Holograms open in the Jarvis window."); },
-    answer_confirm(id, yes) { onJarvis("confirm_done", { id, answer: yes }); } }).then(() => {
+    answer_confirm(id, yes) { onJarvis("confirm_done", { id, answer: yes }); },
+    check_updates: () => Promise.resolve({ available: false, current: "0.2.0", latest: "0.2.0", summary: "", can_install: false, page: "https://github.com/" }),
+    install_update: () => Promise.resolve({ ok: false, text: "Demo mode: nothing to install." }),
+    updates_off() { snap.settings.update_notice = false; return Promise.resolve(snap); }, open_page() {},
+    forget_memory(t) { snap.memory = snap.memory.filter(x => x !== t); return ok(); },
+    forget_all_memory() { snap.memory = []; return ok(); },
+    pick_files: () => new Promise(r => setTimeout(() => r([{ name: "budget.xlsx", kind: "spreadsheet", summary: "spreadsheet, 12 KB, 2 sheets", readable: true }]), 500)),
+    attach_path: () => Promise.resolve({ error: "Demo mode" }),
+    attach_data: (name, data) => new Promise(r => setTimeout(() => r({ name, kind: /\.(png|jpe?g|gif)$/i.test(name) ? "picture" : "text",
+      summary: `file, ${Math.round(data.length * .75 / 1024)} KB`, readable: true }), 700)),
+    copy_text(t) { return navigator.clipboard.writeText(t); }, paste_text: () => navigator.clipboard.readText(), read_aloud() {} }).then(() => {
       onJarvis("message", { role: "user", text: "Open Q-bit towards", heard: "Open Q-bit towards", source: "voice" });
       onJarvis("tool", { name: "open_app", args: { name: "qBittorrent" }, result: "Opening qBittorrent." });
       onJarvis("message", { role: "assistant", text: "Opening qBittorrent." });
